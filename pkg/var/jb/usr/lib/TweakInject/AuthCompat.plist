@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Filter</key>
+	<dict>
+		<key>Bundles</key>
+		<array>
+			<string>com.apple.Preferences</string>
+			<string>com.apple.AppStore</string>
+			<string>com.apple.weather</string>
+			<string>com.apple.stocks</string>
+			<string>com.apple.Music</string>
+			<string>com.apple.purplebuddy</string>
+		</array>
+		<key>Executables</key>
+		<array>
+			<string>Preferences</string>
+			<string>AppStore</string>
+			<string>Weather</string>
+			<string>Stocks</string>
+			<string>Music</string>
+			<string>MobileStore</string>
+			<string>PurpleBuddy</string>
+			<string>akd</string>
+			<string>accountsd</string>
+			<string>appleaccountd</string>
+			<string>cdpd</string>
+			<string>cloudd</string>
+			<string>apsd</string>
+			<string>ind</string>
+			<string>identityservicesd</string>
+			<string>mobileactivationd</string>
+			<string>appstored</string>
+			<string>amsaccountsd</string>
+			<string>itunesstored</string>
+			<string>amsengagementd</string>
+			<string>storekitd</string>
+			<string>jetpackassetd</string>
+			<string>weatherd</string>
+			<string>WeatherWidget</string>
+		</array>
+	</dict>
+</dict>
+</plist>

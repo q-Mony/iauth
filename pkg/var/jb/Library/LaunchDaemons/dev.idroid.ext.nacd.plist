@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>dev.idroid.ext.nacd</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/var/jb/usr/libexec/idroid-nacd</string>
+		<string>--port</string>
+		<string>19836</string>
+		<string>--state-dir</string>
+		<string>/var/jb/var/db/idroid-auth</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>/var/jb/tmp/nacd-stdout.log</string>
+	<key>StandardErrorPath</key>
+	<string>/var/jb/tmp/nacd-stderr.log</string>
+</dict>
+</plist>

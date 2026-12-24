@@ -1,0 +1,11 @@
+# Third-party sources (fetched by ./fetch_deps.sh)
+/deps/
+
+# Build and packaging outputs
+/build/
+/out/
+
+# macOS / editor noise
+.DS_Store
+*.swp
+*.deb
