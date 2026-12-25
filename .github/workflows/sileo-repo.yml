@@ -9,6 +9,12 @@ on:
       - "repo/**"
       - "scripts/build_sileo_repo.py"
       - ".github/workflows/sileo-repo.yml"
+  workflow_call:
+    inputs:
+      include_prereleases:
+        description: "Include prerelease .deb assets in the Sileo repository"
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       include_prereleases:

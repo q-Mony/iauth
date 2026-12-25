@@ -8,6 +8,15 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 DEPS="$DIR/deps"
 BUILD="$DIR/build/deps"
 SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+SDK_VER="$(xcrun --sdk iphoneos --show-sdk-version)"
+SDK_MAJOR="${SDK_VER%%.*}"
+if [ -z "${IOS_MIN_VER:-}" ]; then
+  if [ "$SDK_MAJOR" -ge 27 ] 2>/dev/null; then
+    IOS_MIN_VER="27.0"
+  else
+    IOS_MIN_VER="${SDK_MAJOR}.0"
+  fi
+fi
 CC="$(xcrun --sdk iphoneos -f clang)"
 CXX="$(xcrun --sdk iphoneos -f clang++)"
 AR="$(xcrun --sdk iphoneos -f ar)"
@@ -36,7 +45,7 @@ EOF
 if [ ! -f "$BUILD/lib/libmbedcrypto.a" ] || [ ! -f "$BUILD/lib/libmbedx509.a" ]; then
   echo "==> Building MbedTLS 3.6.2 (arm64e iOS)..."
   MBED="$DEPS/mbedtls-3.6.2"
-  CFLAGS="-arch arm64e -miphoneos-version-min=27.0 -isysroot $SDK -O2 -fPIC -I$MBED/include -I$MBED/library"
+  CFLAGS="-arch arm64e -miphoneos-version-min=$IOS_MIN_VER -isysroot $SDK -O2 -fPIC -I$MBED/include -I$MBED/library"
 
   CRYPTO_OBJS=""
   X509_OBJS=""
@@ -74,7 +83,7 @@ if [ ! -f "$BUILD/lib/libapple_auth.a" ]; then
   echo "==> Building apple-auth v0.1.3 (arm64e iOS)..."
   AA="$DEPS/apple-auth"
   MBED="$DEPS/mbedtls-3.6.2"
-  CXXFLAGS="-arch arm64e -miphoneos-version-min=27.0 -isysroot $SDK -std=c++20 -O2 -fPIC -DAPPLE_AUTH_STATIC_DEFINE -I$BUILD/include -I$AA/include -I$AA/src -I$MBED/include"
+  CXXFLAGS="-arch arm64e -miphoneos-version-min=$IOS_MIN_VER -isysroot $SDK -std=c++20 -O2 -fPIC -DAPPLE_AUTH_STATIC_DEFINE -I$BUILD/include -I$AA/include -I$AA/src -I$MBED/include"
 
   AA_SRCS="
     src/adi/android.cpp
@@ -122,7 +131,7 @@ fi
 # 4. Build Unicorn 2.1.1 (aarch64 target only, pure arm64 non-PAC iOS strict W^X)
 if [ ! -f "$BUILD/lib/libunicorn_arm64.a" ] || [ ! -f "$BUILD/include/unicorn/unicorn.h" ]; then
   echo "==> Building Unicorn 2.1.1 aarch64 (arm64 iOS W^X)..."
-  python3 - "$DEPS/unicorn-2.1.1" "$BUILD" "$SDK" "$JOBS" <<'PY'
+  python3 - "$DEPS/unicorn-2.1.1" "$BUILD" "$SDK" "$JOBS" "$IOS_MIN_VER" <<'PY'
 import os, shutil, stat, subprocess, sys, tempfile
 from pathlib import Path
 
@@ -130,6 +139,7 @@ src_orig = Path(sys.argv[1])
 build_root = Path(sys.argv[2])
 sdk = sys.argv[3]
 jobs = sys.argv[4]
+ios_min_ver = sys.argv[5]
 
 def replace_once(path: Path, old: str, new: str, label: str) -> None:
     text = path.read_text(encoding="utf-8")
@@ -230,12 +240,12 @@ with tempfile.TemporaryDirectory(prefix="unicorn-ios-arm64-", dir=build_root) as
         "  esc=$(printf \"%s\" \"$a\" | sed \"s/'/'\\\\\\\\''/g\")\n"
         "  out=\"$out '$esc'\"\n"
         "done\n"
-        "eval \"exec xcrun clang -target arm64-apple-ios27.0 -isysroot \\\"$IOS_SDK\\\" $out\"\n",
+        "eval \"exec xcrun clang -target arm64-apple-ios${IOS_MIN_VER} -isysroot \\\"$IOS_SDK\\\" $out\"\n",
         encoding="utf-8",
     )
     wrapper.chmod(wrapper.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
-    env = dict(os.environ, IOS_SDK=sdk)
+    env = dict(os.environ, IOS_SDK=sdk, IOS_MIN_VER=ios_min_ver)
     gen = ["-G", "Ninja"] if shutil.which("ninja") else []
     subprocess.run([
         "cmake", "-S", str(src), "-B", str(bld), *gen,
@@ -279,7 +289,7 @@ if [ ! -f "$BUILD/lib/libipa_nac_ios.a" ]; then
   echo "==> Building iOSStore NAC subset (arm64 iOS)..."
   IPA_CPP="$DEPS/iOSStore/app/src/main/cpp"
   mkdir -p "$BUILD/obj/ipa_nac"
-  IPA_CXXFLAGS="-target arm64-apple-ios27.0 -isysroot $SDK -std=c++20 -O2 -fPIC -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I$IPA_CPP -isystem $BUILD/include"
+  IPA_CXXFLAGS="-target arm64-apple-ios${IOS_MIN_VER} -isysroot $SDK -std=c++20 -O2 -fPIC -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I$IPA_CPP -isystem $BUILD/include"
 
   IPA_SRCS="
     core/bytes.cpp

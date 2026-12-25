@@ -1,0 +1,164 @@
+name: Build & Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Create/update GitHub Release and publish to Sileo repository (uncheck for build-only dry run)"
+        type: boolean
+        default: true
+      prerelease:
+        description: "Mark GitHub Release as a prerelease"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      should_publish: ${{ steps.meta.outputs.should_publish }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select newest Xcode & detect iOS SDK
+        id: xcode
+        run: |
+          LATEST_XCODE="$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n1 || true)"
+          if [ -n "$LATEST_XCODE" ]; then
+            echo "Selecting $LATEST_XCODE"
+            sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
+          SDK_VER="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "iOS SDK version: $SDK_VER"
+          echo "sdk_ver=$SDK_VER" >> "$GITHUB_OUTPUT"
+
+      - name: Validate package version & release tag
+        id: meta
+        run: |
+          VERSION="$(sed -n 's/^Version:[[:space:]]*//p' DEBIAN/control | head -n1)"
+          if [ -z "$VERSION" ]; then
+            echo "error: failed to parse Version from DEBIAN/control" >&2
+            exit 1
+          fi
+          TAG="v${VERSION}"
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref_type }}" = "tag" ]; then
+            if [ "${{ github.ref_name }}" != "$TAG" ]; then
+              echo "error: tag '${{ github.ref_name }}' does not match DEBIAN/control Version '$VERSION' (expected '$TAG')" >&2
+              exit 1
+            fi
+            SHOULD_PUBLISH="true"
+          elif [ "${{ inputs.publish_release }}" = "true" ]; then
+            SHOULD_PUBLISH="true"
+          else
+            SHOULD_PUBLISH="false"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "should_publish=$SHOULD_PUBLISH" >> "$GITHUB_OUTPUT"
+          echo "Package version: $VERSION (tag: $TAG, publish: $SHOULD_PUBLISH)"
+
+      - name: Install build tools (cmake, ninja)
+        run: |
+          command -v cmake >/dev/null || brew install cmake
+          command -v ninja >/dev/null || brew install ninja
+
+      - name: Cache compiled third-party dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            deps
+            build/deps
+          key: deps-${{ runner.os }}-${{ runner.arch }}-ios${{ steps.xcode.outputs.sdk_ver }}-${{ hashFiles('fetch_deps.sh', 'build_deps.sh', 'patches/**') }}
+
+      - name: Build .deb package
+        run: ./build.sh
+
+      - name: Verify binary architectures (arm64 vs arm64e)
+        run: |
+          STAGE="out/stage/var/jb"
+          check_arch() {
+            file="$1"
+            want="$2"
+            got="$(lipo -archs "$file")"
+            echo "$file -> $got"
+            if [ "$got" != "$want" ]; then
+              echo "error: expected arch '$want' for $file, got '$got'" >&2
+              exit 1
+            fi
+          }
+          check_arch "$STAGE/usr/libexec/idroid-nacd" "arm64"
+          check_arch "$STAGE/usr/libexec/idroid-anisetted" "arm64e"
+          check_arch "$STAGE/usr/lib/TweakInject.dylib" "arm64e"
+          check_arch "$STAGE/usr/lib/TweakInject/AuthCompat.dylib" "arm64e"
+          check_arch "$STAGE/usr/libexec/idroid-auth-selftest" "arm64e"
+
+          DEB="out/dev.idroid.ext.appleauth_${{ steps.meta.outputs.version }}_iphoneos-arm64.deb"
+          ls -lh "$DEB"
+          shasum -a 256 "$DEB" | tee "${DEB}.sha256"
+
+      - name: Upload .deb build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev.idroid.ext.appleauth_${{ steps.meta.outputs.version }}_iphoneos-arm64
+          path: |
+            out/dev.idroid.ext.appleauth_${{ steps.meta.outputs.version }}_iphoneos-arm64.deb
+            out/dev.idroid.ext.appleauth_${{ steps.meta.outputs.version }}_iphoneos-arm64.deb.sha256
+
+      - name: Create or update GitHub Release
+        if: steps.meta.outputs.should_publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          VERSION="${{ steps.meta.outputs.version }}"
+          DEB="out/dev.idroid.ext.appleauth_${VERSION}_iphoneos-arm64.deb"
+          SHA256="$(awk '{print $1}' "${DEB}.sha256")"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; updating asset..."
+            gh release upload "$TAG" "$DEB" --clobber
+          else
+            EXTRA_ARGS=""
+            if [ "${{ inputs.prerelease }}" = "true" ]; then
+              EXTRA_ARGS="--prerelease"
+            fi
+            NOTES="$(cat <<EOF
+          ## iDroid Apple Auth ${TAG}
+
+          Standalone Apple Account, iCloud (with 2FA), and App Store compatibility package (\`dev.idroid.ext.appleauth\`) for **iDroid** (rootless \`/var/jb\`).
+
+          - **Sileo Repository**: Add \`https://weishu.me/iauth/\` in Sileo
+          - **Manual Install**: Download the attached \`.deb\`, install via Sileo or \`dpkg -i\`, and **restart iDroid**
+          - **SHA-256**: \`${SHA256}\`
+          EOF
+          )"
+            gh release create "$TAG" "$DEB" \
+              --target "${{ github.sha }}" \
+              --title "$TAG" \
+              --notes "$NOTES" \
+              --generate-notes \
+              $EXTRA_ARGS
+          fi
+
+  publish-sileo:
+    needs: build
+    if: needs.build.outputs.should_publish == 'true'
+    uses: ./.github/workflows/sileo-repo.yml
+    with:
+      include_prereleases: ${{ inputs.prerelease || false }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
