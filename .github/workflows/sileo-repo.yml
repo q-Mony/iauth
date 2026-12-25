@@ -55,7 +55,7 @@ jobs:
           headers = {
               "Accept": "application/vnd.github+json",
               "Authorization": f"Bearer {token}",
-              "User-Agent": "idroid-apple-auth-sileo-repo",
+              "User-Agent": "iauth-sileo-repo",
           }
 
           page = 1
@@ -99,7 +99,7 @@ jobs:
           BASE_URL="${BASE_URL%/}"
           BASE_URL="${BASE_URL/http:\/\//https://}"
           if [ -z "$BASE_URL" ]; then
-            BASE_URL="https://weishu.me/idroid-apple-auth"
+            BASE_URL="https://weishu.me/iauth"
           fi
           python3 scripts/build_sileo_repo.py \
             --debs-dir downloaded_debs \

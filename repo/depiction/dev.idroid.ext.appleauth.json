@@ -49,12 +49,12 @@
         {
           "class": "DepictionTableButtonView",
           "title": "Source Code & User Guide",
-          "action": "https://github.com/tiann/idroid-apple-auth"
+          "action": "https://github.com/tiann/iauth"
         },
         {
           "class": "DepictionTableButtonView",
           "title": "GitHub Releases",
-          "action": "https://github.com/tiann/idroid-apple-auth/releases"
+          "action": "https://github.com/tiann/iauth/releases"
         }
       ]
     }

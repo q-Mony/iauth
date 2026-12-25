@@ -45,7 +45,7 @@ flowchart LR
 ## Directory Layout
 
 ```text
-idroid-apple-auth/
+iauth/
 ├── LICENSE                       # GPL-3.0-or-later
 ├── README.md                     # User-facing overview & usage guide
 ├── AGENTS.md                     # AI coding agent instructions (progressive disclosure)
@@ -75,7 +75,7 @@ idroid-apple-auth/
 
 ## Repository & License Hygiene
 
-- **Out-of-tree separation**: Standalone repository (`idroid-apple-auth`), strictly separated from `tiann/iDroid`.
+- **Out-of-tree separation**: Standalone repository (`tiann/iauth`), strictly separated from `tiann/iDroid`.
 - **Clean-room & third-party licensing**: First-party code is licensed under `GPL-3.0-or-later`, linking:
   - [`apple-auth`](https://github.com/apple-auth/apple-auth) `v0.1.3` (MIT) + `patches/apple-auth-per-dsid.patch`
   - [MbedTLS](https://github.com/Mbed-TLS/mbedtls) `3.6.2` (Apache-2.0)
