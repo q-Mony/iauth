@@ -139,7 +139,7 @@ jobs:
 
           Standalone Apple Account, iCloud (with 2FA), and App Store compatibility package (\`dev.idroid.ext.appleauth\`) for **iDroid** (rootless \`/var/jb\`).
 
-          - **Sileo Repository**: Add \`https://weishu.me/iauth/\` in Sileo
+          - **Sileo Repository**: Add \`https://iauth.cc/\` in Sileo
           - **Manual Install**: Download the attached \`.deb\`, install via Sileo or \`dpkg -i\`, and **restart iDroid**
           - **SHA-256**: \`${SHA256}\`
           EOF

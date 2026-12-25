@@ -35,7 +35,7 @@
 
 1. Open **Sileo** inside iDroid → **Sources** → **`+`** and add:
    ```text
-   https://weishu.me/iauth/
+   https://iauth.cc/
    ```
    *(Or open that URL in Safari and tap **Add to Sileo**.)*
 2. Search for **iDroid Apple Auth** (`dev.idroid.ext.appleauth`) and tap **Get** → **Confirm**.

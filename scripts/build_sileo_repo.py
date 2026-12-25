@@ -145,7 +145,8 @@ def build_package_stanza(
         raise ValueError(f"{deb_path.name}: control missing Package or Version")
 
     base = base_url.rstrip("/")
-    if base and pkg in available_depictions and "sileodepiction" not in field_map:
+    if base and pkg in available_depictions:
+        kept = [(k, v) for k, v in kept if k.lower() != "sileodepiction"]
         kept.append(("SileoDepiction", f"{base}/depiction/{pkg}.json"))
     if base and has_repo_icon and "icon" not in field_map:
         kept.append(("Icon", f"{base}/CydiaIcon.png"))
@@ -246,7 +247,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--base-url",
-        default="https://weishu.me/iauth",
+        default="https://iauth.cc",
         help="Public HTTPS base URL of the Sileo repository",
     )
     parser.add_argument("--origin", default="iDroid Apple Auth")

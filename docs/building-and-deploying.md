@@ -64,14 +64,14 @@ Alternatively, copy the `.deb` into the device and install it through Sileo or `
 
 ## Automated Release & Sileo Repository Publishing (GitHub Actions)
 
-Building `.deb` packages, publishing GitHub Releases, and updating the Sileo APT repository (`https://weishu.me/iauth/`) are fully automated via two workflows:
+Building `.deb` packages, publishing GitHub Releases, and updating the Sileo APT repository (`https://iauth.cc/`) are fully automated via two workflows:
 
 - **`.github/workflows/release.yml`** (`macos-latest`):
   1. Triggered automatically on pushing a `v*` tag (e.g. `git tag v0.4.4 && git push origin v0.4.4`) or manually via **Actions → Build & Release → Run workflow** (with an optional build-only dry-run mode).
   2. Verifies the tag matches `Version:` in `DEBIAN/control`, caches compiled `deps/` + `build/deps/`, runs `./build.sh`, checks `arm64` (`idroid-nacd`) vs `arm64e` architectures, and creates/updates the GitHub Release with the `.deb` asset.
   3. Automatically invokes `.github/workflows/sileo-repo.yml` to republish the Sileo repository to GitHub Pages.
 - **`.github/workflows/sileo-repo.yml`** (`ubuntu-latest`):
-  - Downloads all `.deb` release assets, runs `scripts/build_sileo_repo.py` to generate `Packages`, `Packages.{gz,bz2,xz}`, `Release`, `index.html`, and Sileo Native Depictions (`repo/depiction/*.json`), and deploys to `https://weishu.me/iauth/`.
+  - Downloads all `.deb` release assets, runs `scripts/build_sileo_repo.py` to generate `Packages`, `Packages.{gz,bz2,xz}`, `Release`, `index.html`, and Sileo Native Depictions (`repo/depiction/*.json`), and deploys to `https://iauth.cc/`.
 
 Typical release flow:
 1. Bump `Version:` in `DEBIAN/control`, commit, and push to `main`.

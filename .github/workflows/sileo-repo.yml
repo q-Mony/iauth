@@ -105,7 +105,7 @@ jobs:
           BASE_URL="${BASE_URL%/}"
           BASE_URL="${BASE_URL/http:\/\//https://}"
           if [ -z "$BASE_URL" ]; then
-            BASE_URL="https://weishu.me/iauth"
+            BASE_URL="https://iauth.cc"
           fi
           python3 scripts/build_sileo_repo.py \
             --debs-dir downloaded_debs \
