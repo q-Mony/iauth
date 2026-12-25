@@ -1,0 +1,124 @@
+name: Publish Sileo Repository
+
+on:
+  release:
+    types: [published, edited, deleted]
+  push:
+    branches: [main]
+    paths:
+      - "repo/**"
+      - "scripts/build_sileo_repo.py"
+      - ".github/workflows/sileo-repo.yml"
+  workflow_dispatch:
+    inputs:
+      include_prereleases:
+        description: "Include prerelease .deb assets in the Sileo repository"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Download .deb assets from GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          INCLUDE_PRERELEASES: ${{ inputs.include_prereleases || false }}
+        run: |
+          mkdir -p downloaded_debs
+          python3 - <<'PY'
+          import json, os, urllib.request
+          from pathlib import Path
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          token = os.environ["GH_TOKEN"]
+          include_pre = os.environ.get("INCLUDE_PRERELEASES", "false").lower() == "true"
+          out_dir = Path("downloaded_debs")
+
+          headers = {
+              "Accept": "application/vnd.github+json",
+              "Authorization": f"Bearer {token}",
+              "User-Agent": "idroid-apple-auth-sileo-repo",
+          }
+
+          page = 1
+          count = 0
+          while True:
+              url = f"https://api.github.com/repos/{repo}/releases?per_page=100&page={page}"
+              req = urllib.request.Request(url, headers=headers)
+              with urllib.request.urlopen(req) as resp:
+                  releases = json.loads(resp.read().decode("utf-8"))
+              if not releases:
+                  break
+              for rel in releases:
+                  if rel.get("draft"):
+                      continue
+                  if rel.get("prerelease") and not include_pre:
+                      continue
+                  for asset in rel.get("assets", []):
+                      name = asset.get("name", "")
+                      if not name.endswith(".deb"):
+                          continue
+                      dl_url = asset.get("browser_download_url")
+                      if not dl_url:
+                          continue
+                      dst = out_dir / name
+                      if dst.exists():
+                          continue
+                      print(f"Downloading {name} from release {rel.get('tag_name')}...")
+                      dl_req = urllib.request.Request(
+                          dl_url, headers={"User-Agent": headers["User-Agent"]}
+                      )
+                      with urllib.request.urlopen(dl_req) as r, open(dst, "wb") as f:
+                          f.write(r.read())
+                      count += 1
+              page += 1
+          print(f"Downloaded {count} .deb asset(s).")
+          PY
+
+      - name: Build Sileo APT repository
+        run: |
+          BASE_URL="${{ steps.pages.outputs.base_url }}"
+          BASE_URL="${BASE_URL%/}"
+          if [ -z "$BASE_URL" ]; then
+            BASE_URL="https://tiann.github.io/idroid-apple-auth"
+          fi
+          python3 scripts/build_sileo_repo.py \
+            --debs-dir downloaded_debs \
+            --out-dir _site \
+            --static-dir repo \
+            --base-url "$BASE_URL"
+          ls -la _site _site/debs
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

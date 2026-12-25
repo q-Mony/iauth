@@ -61,3 +61,20 @@ ANDROID_SERIAL=<device-serial> ./deploy.sh --no-launch
 `./deploy.sh` pushes the `.deb` to `/data/local/tmp/appleauth.deb`, stops running `dev.idroid.panel` and guest daemons, installs the package offline via `libikernel.so --sileo /var/jb/usr/bin/dpkg -i`, verifies `dpkg -s dev.idroid.ext.appleauth`, cleans up temporary files, and relaunches `dev.idroid.panel`.
 
 Alternatively, copy the `.deb` into the device and install it through Sileo or `dpkg -i` inside booted iOS, then reboot iDroid.
+
+## Publishing to the Sileo Repository (GitHub Pages)
+
+The Sileo APT repository is published automatically to GitHub Pages via `.github/workflows/sileo-repo.yml`:
+
+1. Enable **Settings → Pages → Source: GitHub Actions** once in the GitHub repository settings.
+2. Bump `Version:` in `DEBIAN/control`, run `./build.sh`, and create a **GitHub Release** (e.g. `v0.4.3`) with `out/dev.idroid.ext.appleauth_<Version>_iphoneos-arm64.deb` attached as a release asset.
+3. The workflow automatically downloads all `.deb` release assets, runs `scripts/build_sileo_repo.py` to generate `Packages`, `Packages.{gz,bz2,xz}`, `Release`, `index.html`, and Sileo Native Depictions (`repo/depiction/*.json`), and deploys the site to `https://tiann.github.io/idroid-apple-auth/`.
+
+To test repository generation locally against built packages:
+
+```sh
+python3 scripts/build_sileo_repo.py \
+  --debs-dir out \
+  --out-dir out/sileo-repo \
+  --static-dir repo
+```

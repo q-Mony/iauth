@@ -1,7 +1,14 @@
 Package: dev.idroid.ext.appleauth
-Name: Apple Auth, iCloud & Store Compat (Out-of-tree Experiment)
+Name: iDroid Apple Auth
 Version: 0.4.3
 Architecture: iphoneos-arm64
-Maintainer: local-experiment <local@example.invalid>
+Maintainer: weishu <twsxtd@gmail.com>
+Author: weishu
 Section: System
-Description: Out-of-tree Sileo package providing local Anisette/KBSYNC/SAP-200 daemon (apple-auth), on-device Absinthe/NAC daemon (Unicorn ARM64 + on-demand macOS 27 AppleAccount extraction, zero Apple binaries bundled), and AuthKit/iCloud/Keychain/CDP/AMS compatibility tweak for iDroid.
+Homepage: https://github.com/tiann/idroid-apple-auth
+SileoDepiction: https://tiann.github.io/idroid-apple-auth/depiction/dev.idroid.ext.appleauth.json
+Description: Standalone Apple Account, iCloud & App Store compatibility for iDroid.
+ Provides local Anisette/KBSYNC/SAP-200 daemon (idroid-anisetted), on-device
+ Absinthe/NAC daemon (idroid-nacd using Unicorn ARM64 + on-demand macOS 27
+ AppleAccount extraction, zero Apple binaries bundled), and AuthKit/iCloud/
+ Keychain/CDP/AMS compatibility hooks for iDroid.

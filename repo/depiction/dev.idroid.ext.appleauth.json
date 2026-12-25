@@ -1,0 +1,62 @@
+{
+  "minVersion": "0.1",
+  "class": "DepictionTabView",
+  "tintColor": "#007AFF",
+  "tabs": [
+    {
+      "class": "DepictionStackView",
+      "tabname": "Details",
+      "views": [
+        {
+          "class": "DepictionMarkdownView",
+          "markdown": "Standalone Apple Account, iCloud (with 2FA), and App Store compatibility package for **iDroid** (`iOS 27.2.1`, rootless `/var/jb`) — no tethered Mac required.\n\n### Features\n- **Apple Account & iCloud Sign-In**: Sign in directly in Settings with 2FA and standalone on-device qualification.\n- **Clean Sign-Out**: Sign out cleanly from Settings without hanging on unavailable hardware services.\n- **App Store Browsing & Install**: Browse, search, and install Apple Silicon Mac-compatible universal `.ipa` apps.\n- **Privacy & Hygiene**: Bundles zero Apple binaries and zero FairPlay DRM bypasses; never logs emails, passwords, raw cookies, or auth tokens.\n\n### Known Limitations\n- App Store binaries encrypted with FairPlay DRM (`cryptid=1`) cannot be launched on iDroid.\n- iOS-only apps whose publishers disabled Apple Silicon Mac availability will report *App Not Compatible*.\n\n> **Restart iDroid** after installing or updating this package so the background daemons and hooks take effect."
+        },
+        {
+          "class": "DepictionSeparatorView"
+        },
+        {
+          "class": "DepictionHeaderView",
+          "title": "Information"
+        },
+        {
+          "class": "DepictionTableTextView",
+          "title": "Version",
+          "text": "0.4.3"
+        },
+        {
+          "class": "DepictionTableTextView",
+          "title": "Updated",
+          "text": "2026-12-25"
+        },
+        {
+          "class": "DepictionTableTextView",
+          "title": "Architecture",
+          "text": "iphoneos-arm64 (Rootless)"
+        },
+        {
+          "class": "DepictionTableTextView",
+          "title": "Target",
+          "text": "iDroid (iOS 27.2.1)"
+        },
+        {
+          "class": "DepictionTableTextView",
+          "title": "License",
+          "text": "GPL-3.0-or-later"
+        },
+        {
+          "class": "DepictionSeparatorView"
+        },
+        {
+          "class": "DepictionTableButtonView",
+          "title": "Source Code & User Guide",
+          "action": "https://github.com/tiann/idroid-apple-auth"
+        },
+        {
+          "class": "DepictionTableButtonView",
+          "title": "GitHub Releases",
+          "action": "https://github.com/tiann/idroid-apple-auth/releases"
+        }
+      ]
+    }
+  ]
+}
