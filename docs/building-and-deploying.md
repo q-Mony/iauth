@@ -68,7 +68,7 @@ The Sileo APT repository is published automatically to GitHub Pages via `.github
 
 1. Enable **Settings → Pages → Source: GitHub Actions** once in the GitHub repository settings.
 2. Bump `Version:` in `DEBIAN/control`, run `./build.sh`, and create a **GitHub Release** (e.g. `v0.4.3`) with `out/dev.idroid.ext.appleauth_<Version>_iphoneos-arm64.deb` attached as a release asset.
-3. The workflow automatically downloads all `.deb` release assets, runs `scripts/build_sileo_repo.py` to generate `Packages`, `Packages.{gz,bz2,xz}`, `Release`, `index.html`, and Sileo Native Depictions (`repo/depiction/*.json`), and deploys the site to `https://tiann.github.io/idroid-apple-auth/`.
+3. The workflow automatically downloads all `.deb` release assets, runs `scripts/build_sileo_repo.py` to generate `Packages`, `Packages.{gz,bz2,xz}`, `Release`, `index.html`, and Sileo Native Depictions (`repo/depiction/*.json`), and deploys the site to `https://weishu.me/idroid-apple-auth/`.
 
 To test repository generation locally against built packages:
 

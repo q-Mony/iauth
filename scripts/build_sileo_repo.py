@@ -246,7 +246,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--base-url",
-        default="https://tiann.github.io/idroid-apple-auth",
+        default="https://weishu.me/idroid-apple-auth",
         help="Public HTTPS base URL of the Sileo repository",
     )
     parser.add_argument("--origin", default="iDroid Apple Auth")

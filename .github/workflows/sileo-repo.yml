@@ -97,8 +97,9 @@ jobs:
         run: |
           BASE_URL="${{ steps.pages.outputs.base_url }}"
           BASE_URL="${BASE_URL%/}"
+          BASE_URL="${BASE_URL/http:\/\//https://}"
           if [ -z "$BASE_URL" ]; then
-            BASE_URL="https://tiann.github.io/idroid-apple-auth"
+            BASE_URL="https://weishu.me/idroid-apple-auth"
           fi
           python3 scripts/build_sileo_repo.py \
             --debs-dir downloaded_debs \

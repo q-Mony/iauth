@@ -6,7 +6,7 @@ Maintainer: weishu <twsxtd@gmail.com>
 Author: weishu
 Section: System
 Homepage: https://github.com/tiann/idroid-apple-auth
-SileoDepiction: https://tiann.github.io/idroid-apple-auth/depiction/dev.idroid.ext.appleauth.json
+SileoDepiction: https://weishu.me/idroid-apple-auth/depiction/dev.idroid.ext.appleauth.json
 Description: Standalone Apple Account, iCloud & App Store compatibility for iDroid.
  Provides local Anisette/KBSYNC/SAP-200 daemon (idroid-anisetted), on-device
  Absinthe/NAC daemon (idroid-nacd using Unicorn ARM64 + on-demand macOS 27
