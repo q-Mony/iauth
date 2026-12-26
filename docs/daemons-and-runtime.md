@@ -6,7 +6,7 @@
 
 | Method & Path | Purpose |
 | --- | --- |
-| `GET /health` | Status, `apple_auth_version`, provisioning flags, persistent `device_id`, `hardware_hex` (40-hex), `store_guid` (12-hex), `routing_info`, and hit counters. |
+| `GET /health` | Status, `apple_auth_version`, provisioning flags, `configurator_authenticated`, persistent `device_id`, `serial_number`, `hardware_hex` (40-hex), `store_guid` (12-hex), `routing_info`, and hit counters. |
 | `GET /v1/anisette` (also `/`, `/anisette`, `/reprovision`) | Generates fresh GSA ADI `X-Apple-I-MD`, `X-Apple-I-MD-M`, `X-Apple-I-MD-RINFO`, `X-Apple-I-MD-LU`, timestamps, plus GSA-scoped `X-Idroid-GSA-Client-Info` and `X-Idroid-GSA-Device-Id`. Auto-provisions on first request. |
 | `POST /v1/erase` | Clears persisted GSA ADI profile. |
 | `GET /store` | Generates Store AMD (`X-Apple-AMD`, `X-Apple-AMD-M`, `X-Apple-AMD-RINFO`), auto-provisioning via `auth.itunes.apple.com/auth/v1/otp/1.5/finish` if needed. |
@@ -14,6 +14,10 @@
 | `GET /md?dsid=<dsid>`, `POST /md/start?dsid=...`, `POST /md/finish?dsid=...&session_id=...`, `DELETE /md?dsid=...` (or `/md/erase`) | Per-DSID Store V1 `X-Apple-MD` / `X-Apple-MD-M` provisioning and OTP generation. |
 | `GET /v1/kbsync?dsid=<dsid>[&hw=<hex>]` | Generates FairPlay-compatible `kbsync` packet for `<dsid>` bound to the 12-hex `store_guid` (`hardware6`, or optional explicit `hw`). |
 | `POST /v1/mescal-sign` (also `/sign`) | Signs raw request payload (or SHA-1 digest) with a live SAP-200 (`SapPlatform::macos`) session, returning raw binary signature bytes (`application/octet-stream`). |
+| `GET /v1/configurator/status` | Reports persisted Apple Configurator session state (`authenticated`, `dsid`, `pod`, `storefront`, `cookies`, `guid`, `hits`). |
+| `POST /v1/configurator/auth` | Authenticates a standalone Apple Configurator session (`/WebObjects/MZFinance.woa/wa/authenticate/`, `Configurator/2.21` UA + legacy SAP-200 + Store AMD) from JSON `{email, password, code?}` and persists only `{dsid, password_token, pod, storefront, cookies}` (never stores plaintext password). |
+| `POST /v1/configurator/acquire` | Acquires a plaintext universal iOS `.ipa` + `sinfs` XML plist (`purchaseSuccess`) via `Configurator/2.21` (`uclient-api` MDM version lookup + `DownloadDispatch/ent/download` + automatic free-license `MZFinance/buyProduct` `STDQ`/`GAME` + `volumeStoreDownloadProduct` / `/r/redownload` fallbacks). |
+| `POST /v1/configurator/erase` | Clears persisted `configurator_session.json` and in-memory Configurator SAP/session state. |
 
 ## `idroid-nacd` HTTP API (`127.0.0.1:19836`)
 
@@ -36,6 +40,7 @@ CLI flags supported by `idroid-nacd`:
 | `/var/jb/var/db/idroid-auth/gsa_profile.bin` | Provisioned GSA ADI profile. |
 | `/var/jb/var/db/idroid-auth/store_profile.bin` | Provisioned Store AMD profile. |
 | `/var/jb/var/db/idroid-auth/md_<dsid>.bin` | Provisioned per-DSID Store V1 MD profile(s). |
+| `/var/jb/var/db/idroid-auth/configurator_session.json` | Persisted Apple Configurator session (`0600`, stores `dsid`, `password_token`, `pod`, `storefront`, `cookies`, bound to `store_guid`; never stores password). |
 | `/var/jb/var/db/idroid-auth/storefront.txt` | Optional storefront override when signed out (default: `143465-19,29`). |
 | `/var/jb/var/db/idroid-auth/auth_native_mode.txt` | Optional `/auth/v1/native` rewrite mode override: `mac-fast` (default), `fast`, `itunes-ua`, or `off`. |
 | `/var/jb/var/db/idroid-auth/AppleAccount_26A434` | On-demand extracted & SHA-256-verified macOS 27.0.1 (`26A434`) `AppleAccount` Mach-O (`4,771,992 B`, never bundled in `.deb`). |

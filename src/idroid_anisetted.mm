@@ -4,6 +4,7 @@
 // for iDroid Sileo package. Links MIT-licensed apple-auth/apple-auth v0.1.3 +
 // MbedTLS 3.6.2 and uses native NSURLSession for HTTPS transport to Apple.
 
+#import <CommonCrypto/CommonDigest.h>
 #import <Foundation/Foundation.h>
 
 #include <apple_auth/core.hpp>
@@ -20,6 +21,7 @@
 #include <ctime>
 #include <fcntl.h>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <netinet/in.h>
@@ -32,6 +34,23 @@
 #include <unistd.h>
 #include <unordered_map>
 #include <vector>
+
+@interface IDroidAnisetteNoRedirectDelegate : NSObject <NSURLSessionTaskDelegate>
+@end
+
+@implementation IDroidAnisetteNoRedirectDelegate
+- (void)URLSession:(NSURLSession*)session
+              task:(NSURLSessionTask*)task
+willPerformHTTPRedirection:(NSHTTPURLResponse*)response
+        newRequest:(NSURLRequest*)request
+ completionHandler:(void (^)(NSURLRequest* _Nullable))completionHandler {
+  (void)session;
+  (void)task;
+  (void)response;
+  (void)request;
+  if (completionHandler) completionHandler(nil);
+}
+@end
 
 namespace {
 
@@ -57,6 +76,19 @@ constexpr const char* kStoreFinishUrl =
     "https://auth.itunes.apple.com/auth/v1/otp/1.5/finish";
 constexpr const char* kStoreUserAgent =
     "MacAppStore/3.0 TestFlight/4.4.0 (Macintosh; OS X 13.1; 22C65) AppleWebKit/8614.3.7.1.5 AMS/1 (dt:1)";
+constexpr const char* kConfiguratorUserAgent =
+    "Configurator/2.21 (Macintosh; OS X 27.0.1; 26A434) AppleWebKit/0625.2.5.11.6";
+constexpr const char* kConfiguratorClientApp = "me.majd.ipatool";
+constexpr const char* kConfiguratorSapSetupUrl =
+    "https://fpinit.itunes.apple.com/v1/signSapSetup/legacy";
+constexpr const char* kConfiguratorSapCertUrl =
+    "https://s.mzstatic.com/sap/setupCert.plist";
+constexpr const char* kConfiguratorAuthFallback =
+    "https://buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate/";
+constexpr const char* kEntDownloadUrl =
+    "https://downloaddispatch.itunes.apple.com/WebObjects/DownloadDispatch.woa/wa/ent/download";
+constexpr const char* kRedownloadUrl =
+    "https://downloaddispatch.itunes.apple.com/r/redownload";
 constexpr const char* kDefaultRinfo = "17106176";
 
 constexpr size_t kMaxProvSlots = 8;
@@ -251,6 +283,174 @@ NSData* sync_https_request(NSString* method, NSString* urlStr, NSDictionary<NSSt
   return respData;
 }
 
+NSURLSession* shared_no_redirect_session() {
+  static NSURLSession* s_sess = nil;
+  static IDroidAnisetteNoRedirectDelegate* s_del = nil;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    NSURLSessionConfiguration* cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    cfg.timeoutIntervalForRequest = 20.0;
+    cfg.timeoutIntervalForResource = 30.0;
+    cfg.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+    cfg.HTTPShouldSetCookies = NO;
+    cfg.HTTPCookieAcceptPolicy = NSHTTPCookieAcceptPolicyNever;
+    s_del = [[IDroidAnisetteNoRedirectDelegate alloc] init];
+    s_sess = [NSURLSession sessionWithConfiguration:cfg delegate:s_del delegateQueue:nil];
+  });
+  return s_sess;
+}
+
+struct HttpResponseEx {
+  long status = 0;
+  NSData* body = nil;
+  NSString* location = nil;
+  NSString* storefront = nil;
+  NSString* amd_action = nil;
+  NSString* pod_hdr = nil;
+  NSArray<NSHTTPCookie*>* set_cookies = nil;
+  std::string error;
+};
+
+HttpResponseEx sync_https_request_ex(NSString* method, NSString* urlStr,
+                                     NSDictionary<NSString*, NSString*>* headers,
+                                     NSData* body, bool follow_redirects) {
+  HttpResponseEx out;
+  NSURL* url = [NSURL URLWithString:urlStr];
+  if (!url) {
+    out.error = "invalid URL";
+    return out;
+  }
+  NSMutableURLRequest* req = [NSMutableURLRequest requestWithURL:url];
+  req.HTTPMethod = method;
+  req.HTTPBody = body;
+  for (NSString* k in headers) {
+    [req setValue:headers[k] forHTTPHeaderField:k];
+  }
+
+  __block HttpResponseEx res;
+  dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+  NSURLSession* sess = follow_redirects ? shared_https_session() : shared_no_redirect_session();
+  NSURLSessionDataTask* task = [sess
+      dataTaskWithRequest:req
+        completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
+          if ([response isKindOfClass:[NSHTTPURLResponse class]]) {
+            NSHTTPURLResponse* hr = (NSHTTPURLResponse*)response;
+            res.status = static_cast<long>(hr.statusCode);
+            res.location = [hr valueForHTTPHeaderField:@"Location"];
+            res.storefront = [hr valueForHTTPHeaderField:@"x-set-apple-store-front"];
+            res.amd_action = [hr valueForHTTPHeaderField:@"X-Apple-AMD-Action"];
+            res.pod_hdr = [hr valueForHTTPHeaderField:@"pod"];
+            if (hr.URL && hr.allHeaderFields.count > 0) {
+              res.set_cookies = [NSHTTPCookie cookiesWithResponseHeaderFields:hr.allHeaderFields
+                                                                       forURL:hr.URL];
+            }
+          }
+          res.body = data;
+          if (error) {
+            res.error = std::string([[error localizedDescription] UTF8String] ?: "NSURLSession error");
+          }
+          dispatch_semaphore_signal(sem);
+        }];
+  [task resume];
+  if (dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 25 * NSEC_PER_SEC)) != 0) {
+    [task cancel];
+    out.error = "HTTPS timeout";
+    return out;
+  }
+  return res;
+}
+
+bool is_apple_store_host(NSString* host) {
+  if (![host isKindOfClass:[NSString class]] || host.length == 0) return false;
+  NSString* low = host.lowercaseString;
+  return [low isEqualToString:@"apple.com"] || [low hasSuffix:@".apple.com"] ||
+         [low hasSuffix:@".mzstatic.com"] || [low hasSuffix:@".cdn-apple.com"];
+}
+
+bool is_all_digits(const std::string& s) {
+  if (s.empty()) return false;
+  for (char c : s) if (c < '0' || c > '9') return false;
+  return true;
+}
+
+std::string extract_pod_from_host(const std::string& host) {
+  std::string low = host;
+  for (char& c : low) if (c >= 'A' && c <= 'Z') c += ('a' - 'A');
+  const std::string suffix = "-buy.itunes.apple.com";
+  if (low.size() > 1 + suffix.size() && low[0] == 'p' &&
+      low.compare(low.size() - suffix.size(), suffix.size(), suffix) == 0) {
+    std::string p = low.substr(1, low.size() - 1 - suffix.size());
+    if (is_all_digits(p)) return p;
+  }
+  return "";
+}
+
+std::string country_code_for_storefront(const std::string& sf) {
+  static const std::pair<const char*, const char*> kMap[] = {
+      {"143441", "us"}, {"143442", "fr"}, {"143443", "de"}, {"143444", "gb"},
+      {"143445", "at"}, {"143446", "be"}, {"143447", "fi"}, {"143448", "gr"},
+      {"143449", "ie"}, {"143450", "it"}, {"143451", "lu"}, {"143452", "nl"},
+      {"143453", "pt"}, {"143454", "es"}, {"143455", "ca"}, {"143456", "se"},
+      {"143457", "no"}, {"143458", "dk"}, {"143459", "ch"}, {"143460", "au"},
+      {"143461", "nz"}, {"143462", "jp"}, {"143463", "hk"}, {"143464", "sg"},
+      {"143465", "cn"}, {"143466", "kr"}, {"143467", "in"}, {"143468", "mx"},
+      {"143469", "ru"}, {"143470", "tw"}, {"143471", "vn"}, {"143472", "za"},
+      {"143473", "my"}, {"143474", "ph"}, {"143475", "th"}, {"143476", "id"},
+      {"143477", "pk"}, {"143478", "pl"}, {"143479", "sa"}, {"143480", "tr"},
+      {"143481", "ae"}, {"143482", "hu"}, {"143483", "cl"}, {"143487", "ro"},
+      {"143489", "cz"}, {"143491", "il"}, {"143492", "ua"}, {"143503", "br"},
+      {"143505", "ar"}, {"143515", "mo"},
+  };
+  size_t dash = sf.find('-');
+  std::string id = (dash == std::string::npos) ? sf : sf.substr(0, dash);
+  for (const auto& kv : kMap) {
+    if (id == kv.first) return kv.second;
+  }
+  return "cn";
+}
+
+std::string plist_scalar_str(id obj) {
+  if ([obj isKindOfClass:[NSString class]]) return [(NSString*)obj UTF8String] ?: "";
+  if ([obj isKindOfClass:[NSNumber class]]) return [[(NSNumber*)obj stringValue] UTF8String] ?: "";
+  return "";
+}
+
+std::string format_cookie_map(const std::map<std::string, std::string>& jar) {
+  std::string out;
+  for (const auto& kv : jar) {
+    if (kv.first.empty()) continue;
+    if (!out.empty()) out += "; ";
+    out += kv.first;
+    out += "=";
+    out += kv.second;
+  }
+  return out;
+}
+
+void merge_cookies_into_map(std::map<std::string, std::string>& jar, NSArray<NSHTTPCookie*>* cks) {
+  for (NSHTTPCookie* c in cks) {
+    if (!c.name.length || !c.name.UTF8String) continue;
+    std::string k = c.name.UTF8String;
+    std::string v = c.value.UTF8String ?: "";
+    if (c.expiresDate && [c.expiresDate timeIntervalSinceNow] < 0) {
+      jar.erase(k);
+    } else {
+      jar[k] = v;
+    }
+  }
+}
+
+struct ConfiguratorSession {
+  std::string dsid;
+  std::string password_token;
+  std::string pod;
+  std::string storefront;
+  std::string guid;
+  std::map<std::string, std::string> cookies;
+
+  bool valid() const { return !dsid.empty() && !password_token.empty(); }
+};
+
 NSData* extract_binary_field(NSDictionary* dict, NSString* key) {
   id val = dict[key];
   if ([val isKindOfClass:[NSData class]]) return (NSData*)val;
@@ -306,6 +506,7 @@ class AuthState {
     std::lock_guard<std::mutex> lk(mu_);
     load_or_create_identity_locked();
     load_profiles_locked();
+    load_configurator_session_locked();
     return true;
   }
 
@@ -344,7 +545,7 @@ class AuthState {
       @"X-Apple-I-MD-M": [NSString stringWithUTF8String:mid.c_str()],
       @"X-Apple-I-MD-RINFO": [NSString stringWithUTF8String:rinfo.c_str()],
       @"X-Apple-I-MD-LU": [NSString stringWithUTF8String:local_user_hash_.c_str()],
-      @"X-Apple-I-SRL-NO": @"0",
+      @"X-Apple-I-SRL-NO": [NSString stringWithUTF8String:serial_number_.c_str()],
       @"X-Apple-I-Client-Time": [NSString stringWithUTF8String:ctime.c_str()],
       @"X-Apple-I-TimeZone": @"UTC",
       @"X-Apple-Locale": @"en_US",
@@ -678,6 +879,652 @@ class AuthState {
     }
   }
 
+  NSDictionary* configurator_status() {
+    std::lock_guard<std::mutex> lk(mu_);
+    bool ok = cfg_session_.valid();
+    return @{
+      @"ok": @YES,
+      @"authenticated": @(ok),
+      @"dsid": [NSString stringWithUTF8String:cfg_session_.dsid.c_str()],
+      @"pod": [NSString stringWithUTF8String:cfg_session_.pod.c_str()],
+      @"storefront": [NSString stringWithUTF8String:cfg_session_.storefront.c_str()],
+      @"cookies": @(cfg_session_.cookies.size()),
+      @"guid": [NSString stringWithUTF8String:store_guid_.c_str()],
+      @"hits": @(cfg_hits_),
+    };
+  }
+
+  void erase_configurator_session() {
+    std::lock_guard<std::mutex> lk(mu_);
+    cfg_session_ = ConfiguratorSession{};
+    cfg_sap_.reset();
+    unlink(configurator_session_path().c_str());
+    logf("CFG    erased Configurator session");
+  }
+
+  // Authenticate a standalone Apple Configurator session via /WebObjects/MZFinance.woa/wa/authenticate/
+  // using SapPlatform::macos (SAP-200 legacy) + Store AMD. Never logs PII/passwords/tokens.
+  NSDictionary* configurator_auth(const std::vector<uint8_t>& body, int* status_out) {
+    if (status_out) *status_out = 500;
+    NSData* raw = [NSData dataWithBytes:body.data() length:body.size()];
+    id obj = [NSJSONSerialization JSONObjectWithData:raw options:0 error:nil];
+    if (![obj isKindOfClass:[NSDictionary class]]) {
+      if (status_out) *status_out = 400;
+      return @{@"ok": @NO, @"error": @"invalid JSON body"};
+    }
+    NSDictionary* j = (NSDictionary*)obj;
+    NSString* emailNs = [j[@"email"] isKindOfClass:[NSString class]] ? j[@"email"] : nil;
+    NSString* passNs = [j[@"password"] isKindOfClass:[NSString class]] ? j[@"password"] : nil;
+    NSString* codeNs = [j[@"code"] isKindOfClass:[NSString class]] ? j[@"code"] : @"";
+    if (emailNs.length == 0 || passNs.length == 0) {
+      if (status_out) *status_out = 400;
+      return @{@"ok": @NO, @"error": @"missing email or password"};
+    }
+
+    std::string guid;
+    {
+      std::lock_guard<std::mutex> lk(mu_);
+      guid = store_guid_;
+    }
+
+    // 1) Fetch Configurator URL bag
+    NSString* bagUrl = [NSString stringWithFormat:@"https://init.itunes.apple.com/bag.xml?ix=6&guid=%s",
+                        guid.c_str()];
+    NSDictionary<NSString*, NSString*>* bagHdrs = @{
+      @"User-Agent": [NSString stringWithUTF8String:kConfiguratorUserAgent],
+      @"Accept": @"application/xml",
+      @"Accept-Language": @"en",
+      @"X-Apple-Client-Application": [NSString stringWithUTF8String:kConfiguratorClientApp],
+    };
+    HttpResponseEx bagResp = sync_https_request_ex(@"GET", bagUrl, bagHdrs, nil, false);
+    NSString* authUrl = [NSString stringWithUTF8String:kConfiguratorAuthFallback];
+    NSString* certUrl = [NSString stringWithUTF8String:kConfiguratorSapCertUrl];
+    NSString* setupUrl = [NSString stringWithUTF8String:kConfiguratorSapSetupUrl];
+    if (bagResp.status == 200 && bagResp.body.length > 0) {
+      std::string perr;
+      NSDictionary* bagDoc = parse_plist_dict(bagResp.body, &perr);
+      NSDictionary* inner = [bagDoc[@"urlBag"] isKindOfClass:[NSDictionary class]] ? bagDoc[@"urlBag"] : bagDoc;
+      if ([inner[@"authenticateAccount"] isKindOfClass:[NSString class]] &&
+          [(NSString*)inner[@"authenticateAccount"] length] > 0) {
+        NSString* ep = (NSString*)inner[@"authenticateAccount"];
+        NSURL* epUrl = [NSURL URLWithString:ep];
+        bool isNative = (epUrl.host && [epUrl.host caseInsensitiveCompare:@"auth.itunes.apple.com"] == NSOrderedSame);
+        if (!isNative && ![ep hasSuffix:@"/"]) ep = [ep stringByAppendingString:@"/"];
+        authUrl = ep;
+      }
+      if ([inner[@"sign-sap-setup-cert"] isKindOfClass:[NSString class]] &&
+          [(NSString*)inner[@"sign-sap-setup-cert"] length] > 0) {
+        certUrl = inner[@"sign-sap-setup-cert"];
+      }
+      if ([inner[@"sign-sap-setup"] isKindOfClass:[NSString class]] &&
+          [(NSString*)inner[@"sign-sap-setup"] length] > 0) {
+        setupUrl = inner[@"sign-sap-setup"];
+      }
+    }
+
+    // 2) Prepare Configurator SAP-200 session
+    std::string sapErr;
+    if (!prepare_configurator_sap(certUrl, setupUrl, &sapErr)) {
+      logf("CFG    SAP setup failed: %s", sapErr.c_str());
+      if (status_out) *status_out = 503;
+      return @{@"ok": @NO, @"error": [NSString stringWithUTF8String:sapErr.c_str()]};
+    }
+
+    // 3) Build authentication XML plist & sign with Configurator SAP-200
+    NSString* combinedPass = (codeNs.length > 0) ? [passNs stringByAppendingString:codeNs] : passNs;
+    NSDictionary* authPayload = @{
+      @"attempt": (codeNs.length > 0) ? @"2" : @"1",
+      @"appleId": emailNs,
+      @"password": combinedPass,
+      @"rmp": @"0",
+      @"createSession": @YES,
+      @"credentialSource": @0,
+      @"deviceOffersCheck": @"true",
+      @"isSilentAuthentication": @NO,
+      @"passwordSettings": @{@"free": @"always", @"paid": @"always"},
+      @"why": @"signIn",
+      @"guid": [NSString stringWithUTF8String:guid.c_str()],
+    };
+    NSData* plistBody = encode_xml_plist(authPayload);
+    if (!plistBody.length) {
+      if (status_out) *status_out = 500;
+      return @{@"ok": @NO, @"error": @"failed to encode auth plist"};
+    }
+
+    std::vector<uint8_t> sigBytes;
+    {
+      std::lock_guard<std::mutex> lk(mu_);
+      if (!cfg_sap_ || !cfg_sap_->ready()) {
+        if (status_out) *status_out = 503;
+        return @{@"ok": @NO, @"error": @"Configurator SAP unavailable"};
+      }
+      try {
+        auto sig = cfg_sap_->sign(apple_auth::ByteView(
+            static_cast<const uint8_t*>(plistBody.bytes), plistBody.length));
+        sigBytes.assign(sig.begin(), sig.end());
+      } catch (const std::exception& e) {
+        cfg_sap_.reset();
+        if (status_out) *status_out = 503;
+        return @{@"ok": @NO, @"error": [NSString stringWithUTF8String:e.what()]};
+      }
+    }
+    NSString* sigB64 = [[NSData dataWithBytes:sigBytes.data() length:sigBytes.size()]
+        base64EncodedStringWithOptions:0];
+
+    std::map<std::string, std::string> cookies;
+    std::string pod;
+    std::string storefront;
+    NSString* curUrl = authUrl;
+    HttpResponseEx lastResp;
+    std::string amdErr;
+    NSDictionary* amdHdrs = get_store_amd(false, &amdErr);
+
+    for (int hop = 0; hop < 5; ++hop) {
+      NSURL* parsedCur = [NSURL URLWithString:curUrl];
+      if (!parsedCur || !is_apple_store_host(parsedCur.host)) {
+        if (status_out) *status_out = 502;
+        return @{@"ok": @NO, @"error": @"invalid auth redirect host"};
+      }
+      if (parsedCur.host.UTF8String) {
+        std::string p = extract_pod_from_host(parsedCur.host.UTF8String);
+        if (!p.empty()) pod = p;
+      }
+
+      NSMutableDictionary<NSString*, NSString*>* hdrs = [NSMutableDictionary dictionaryWithDictionary:@{
+        @"User-Agent": [NSString stringWithUTF8String:kConfiguratorUserAgent],
+        @"Content-Type": @"application/x-www-form-urlencoded; charset=utf-8",
+        @"Accept-Language": @"en",
+        @"X-Apple-Client-Application": [NSString stringWithUTF8String:kConfiguratorClientApp],
+        @"X-Apple-TZ": @"0",
+        @"X-Apple-ActionSignature": sigB64 ?: @"",
+      }];
+      if (amdHdrs) {
+        for (NSString* k in @[@"X-Apple-AMD", @"X-Apple-AMD-M", @"X-Apple-AMD-RINFO"]) {
+          if ([amdHdrs[k] isKindOfClass:[NSString class]] && [amdHdrs[k] length] > 0) {
+            hdrs[k] = amdHdrs[k];
+          }
+        }
+      }
+      std::string ckHdr = format_cookie_map(cookies);
+      if (!ckHdr.empty()) hdrs[@"Cookie"] = [NSString stringWithUTF8String:ckHdr.c_str()];
+
+      lastResp = sync_https_request_ex(@"POST", curUrl, hdrs, plistBody, false);
+      if (lastResp.set_cookies.count > 0) merge_cookies_into_map(cookies, lastResp.set_cookies);
+      if (lastResp.storefront.length > 0 && lastResp.storefront.UTF8String) {
+        storefront = lastResp.storefront.UTF8String;
+      }
+      if (lastResp.pod_hdr.length > 0 && lastResp.pod_hdr.UTF8String &&
+          is_all_digits(lastResp.pod_hdr.UTF8String)) {
+        pod = lastResp.pod_hdr.UTF8String;
+      }
+
+      if ((lastResp.status == 302 || lastResp.status == 307) && lastResp.location.length > 0) {
+        NSURL* next = [NSURL URLWithString:lastResp.location relativeToURL:parsedCur].absoluteURL;
+        if (!next || !is_apple_store_host(next.host)) break;
+        curUrl = next.absoluteString;
+        continue;
+      }
+      break;
+    }
+
+    if (lastResp.status != 200 || lastResp.body.length == 0) {
+      logf("CFG    auth HTTP %ld err=%s", lastResp.status, lastResp.error.c_str());
+      if (status_out) *status_out = 502;
+      return @{@"ok": @NO, @"error": [NSString stringWithFormat:@"Store auth HTTP %ld", lastResp.status]};
+    }
+
+    std::string perr;
+    NSDictionary* resDoc = parse_plist_dict(lastResp.body, &perr);
+    if (!resDoc) {
+      if (status_out) *status_out = 502;
+      return @{@"ok": @NO, @"error": @"invalid Store auth plist"};
+    }
+    std::string dsidStr = plist_scalar_str(resDoc[@"dsPersonId"]);
+    std::string tokStr = plist_scalar_str(resDoc[@"passwordToken"]);
+    std::string failStr = plist_scalar_str(resDoc[@"failureType"]);
+    std::string errCode = plist_scalar_str(resDoc[@"errorCode"]);
+    std::string custMsg = plist_scalar_str(resDoc[@"customerMessage"]);
+    bool statusZero = ([resDoc[@"status"] isKindOfClass:[NSNumber class]] &&
+                       [(NSNumber*)resDoc[@"status"] integerValue] == 0);
+    bool mAllowed = ([resDoc[@"m-allowed"] isKindOfClass:[NSNumber class]] &&
+                     [(NSNumber*)resDoc[@"m-allowed"] boolValue]);
+
+    if ((statusZero || mAllowed) && !dsidStr.empty() && !tokStr.empty()) {
+      if (storefront.empty()) storefront = "143465-19,29";
+      ConfiguratorSession sess;
+      sess.dsid = dsidStr;
+      sess.password_token = tokStr;
+      sess.pod = pod;
+      sess.storefront = storefront;
+      sess.guid = guid;
+      sess.cookies = std::move(cookies);
+      {
+        std::lock_guard<std::mutex> lk(mu_);
+        cfg_session_ = sess;
+        save_configurator_session_locked();
+      }
+      logf("CFG    authenticated Configurator session dsid=%s pod=%s sf=%s cookies=%zu tok=%zu",
+           sess.dsid.c_str(), sess.pod.empty() ? "default" : sess.pod.c_str(),
+           sess.storefront.c_str(), sess.cookies.size(), sess.password_token.size());
+      if (status_out) *status_out = 200;
+      return @{
+        @"ok": @YES,
+        @"authenticated": @YES,
+        @"dsid": [NSString stringWithUTF8String:sess.dsid.c_str()],
+        @"pod": [NSString stringWithUTF8String:sess.pod.c_str()],
+        @"storefront": [NSString stringWithUTF8String:sess.storefront.c_str()],
+      };
+    }
+
+    bool needs2fa = (errCode == "-22947") ||
+                    (failStr.empty() && custMsg == "MZFinance.BadLogin.Configurator_message");
+    logf("CFG    auth rejected fail=%s errCode=%s needs2fa=%d msg=\"%s\"",
+         failStr.c_str(), errCode.c_str(), needs2fa ? 1 : 0, custMsg.c_str());
+    if (status_out) *status_out = 401;
+    return @{
+      @"ok": @NO,
+      @"needs_2fa": @(needs2fa),
+      @"failure_type": [NSString stringWithUTF8String:failStr.c_str()],
+      @"error": [NSString stringWithUTF8String:(needs2fa ? "2FA code required" :
+                                                (custMsg.empty() ? "Store auth rejected" : custMsg)).c_str()],
+    };
+  }
+
+  // Acquire a plaintext universal iOS .ipa + SINF via Apple Configurator protocol:
+  //   1) Optional public MDM catalog lookup to resolve externalVersionId
+  //   2) DownloadDispatch.woa/wa/ent/download (if 9610 LicenseRequired + auto_purchase ->
+  //      MZFinance.woa/wa/buyProduct STDQ/GAME then retry ent/download)
+  //   3) Fallbacks: volumeStoreDownloadProduct -> DownloadDispatch /r/redownload
+  // Returns normalized purchaseSuccess XML plist bytes on HTTP 200.
+  bool configurator_acquire(const std::vector<uint8_t>& body, std::vector<uint8_t>& plist_out,
+                            int* status_out, std::string* err_out, bool* needs_auth_out) {
+    plist_out.clear();
+    if (status_out) *status_out = 500;
+    if (needs_auth_out) *needs_auth_out = false;
+
+    NSData* raw = [NSData dataWithBytes:body.data() length:body.size()];
+    id obj = [NSJSONSerialization JSONObjectWithData:raw options:0 error:nil];
+    if (![obj isKindOfClass:[NSDictionary class]]) {
+      if (status_out) *status_out = 400;
+      if (err_out) *err_out = "invalid JSON body";
+      return false;
+    }
+    NSDictionary* j = (NSDictionary*)obj;
+    uint64_t itemId = strtoull(plist_scalar_str(j[@"item_id"]).c_str(), nullptr, 10);
+    if (itemId == 0) {
+      if (status_out) *status_out = 400;
+      if (err_out) *err_out = "missing item_id";
+      return false;
+    }
+    std::string reqEvid = plist_scalar_str(j[@"external_version_id"]);
+    if (reqEvid == "0") reqEvid.clear();
+    std::string reqDsid = plist_scalar_str(j[@"dsid"]);
+    std::string reqPod = plist_scalar_str(j[@"pod"]);
+    if (!reqPod.empty() && !is_all_digits(reqPod)) reqPod = extract_pod_from_host(reqPod);
+    std::string reqSf = plist_scalar_str(j[@"storefront"]);
+    std::string reqTok = plist_scalar_str(j[@"x_token"]);
+    std::string reqCookie = plist_scalar_str(j[@"cookie"]);
+    bool autoPurchase = true;
+    if ([j[@"auto_purchase"] isKindOfClass:[NSNumber class]]) {
+      autoPurchase = [(NSNumber*)j[@"auto_purchase"] boolValue];
+    }
+    bool savedSessionOnly = false;
+    if ([j[@"saved_session_only"] isKindOfClass:[NSNumber class]]) {
+      savedSessionOnly = [(NSNumber*)j[@"saved_session_only"] boolValue];
+    }
+
+    std::string guid;
+    std::vector<uint8_t> hw6;
+    ConfiguratorSession savedSess;
+    {
+      std::lock_guard<std::mutex> lk(mu_);
+      guid = store_guid_;
+      from_hex(store_guid_, hw6);
+      savedSess = cfg_session_;
+    }
+    if (hw6.size() != 6) {
+      if (status_out) *status_out = 500;
+      if (err_out) *err_out = "invalid store_guid";
+      return false;
+    }
+
+    // Build ordered credential candidates: saved Configurator session first, then appstored X-Token fallback.
+    struct CredCand {
+      const char* tag;
+      bool is_saved;
+      std::string dsid;
+      std::string token;
+      std::string pod;
+      std::string storefront;
+      std::string cookie_hdr;
+    };
+    std::vector<CredCand> cands;
+    if (savedSess.valid() && (reqDsid.empty() || savedSess.dsid == reqDsid)) {
+      cands.push_back({
+          "cfg_session", true, savedSess.dsid, savedSess.password_token,
+          savedSess.pod.empty() ? reqPod : savedSess.pod,
+          savedSess.storefront.empty() ? (reqSf.empty() ? "143465-19,29" : reqSf) : savedSess.storefront,
+          format_cookie_map(savedSess.cookies),
+      });
+    }
+    if (!savedSessionOnly && !reqDsid.empty() && !reqTok.empty()) {
+      cands.push_back({
+          "store_xtoken", false, reqDsid, reqTok, reqPod,
+          reqSf.empty() ? "143465-19,29" : reqSf, reqCookie,
+      });
+    }
+    if (cands.empty()) {
+      if (status_out) *status_out = 401;
+      if (needs_auth_out) *needs_auth_out = true;
+      if (err_out) *err_out = "no Store credentials available for Configurator acquire";
+      return false;
+    }
+
+    // Build 9-byte Configurator serialNumber: 54c8b0a988 + hw6[2..5]
+    uint8_t serial9[9] = {0x54, 0xc8, 0xb0, 0xa9, 0x88, hw6[2], hw6[3], hw6[4], hw6[5]};
+    NSString* serialB64 = [[NSData dataWithBytes:serial9 length:sizeof(serial9)]
+        base64EncodedStringWithOptions:0];
+
+    std::string lastErr = "Configurator acquire failed";
+    bool anyAuthErr = false;
+
+    for (const auto& cred : cands) {
+      uint64_t dsidNum = strtoull(cred.dsid.c_str(), nullptr, 10);
+      if (dsidNum == 0) continue;
+
+      // Resolve externalVersionId via public MDM catalog if missing
+      std::string evid = reqEvid;
+      if (evid.empty()) {
+        std::string cc = country_code_for_storefront(cred.storefront);
+        evid = lookup_ios_external_version(itemId, cc);
+        logf("CFG    MDM lookup item=%llu cc=%s -> evid=%s",
+             static_cast<unsigned long long>(itemId), cc.c_str(),
+             evid.empty() ? "none" : evid.c_str());
+      }
+
+      // Generate kbsync bound to store_guid (hw6)
+      std::string kbsyncB64;
+      try {
+        auto kb = apple_auth::generate_kbsync(dsidNum, apple_auth::ByteView(hw6.data(), hw6.size()));
+        kbsyncB64 = apple_auth::base64(kb);
+      } catch (const std::exception& e) {
+        lastErr = std::string("kbsync failed: ") + e.what();
+        continue;
+      }
+
+      auto make_headers = [&](NSString* contentType) -> NSMutableDictionary<NSString*, NSString*>* {
+        NSMutableDictionary<NSString*, NSString*>* h = [NSMutableDictionary dictionaryWithDictionary:@{
+          @"User-Agent": [NSString stringWithUTF8String:kConfiguratorUserAgent],
+          @"Content-Type": contentType,
+          @"Accept": @"*/*",
+          @"Accept-Language": @"en",
+          @"X-Apple-Client-Application": [NSString stringWithUTF8String:kConfiguratorClientApp],
+          @"X-Apple-TZ": @"0",
+          @"X-Dsid": [NSString stringWithUTF8String:cred.dsid.c_str()],
+          @"iCloud-DSID": [NSString stringWithUTF8String:cred.dsid.c_str()],
+          @"X-Apple-Store-Front": [NSString stringWithUTF8String:cred.storefront.c_str()],
+          @"X-Token": [NSString stringWithUTF8String:cred.token.c_str()],
+        }];
+        if (!cred.cookie_hdr.empty()) {
+          h[@"Cookie"] = [NSString stringWithUTF8String:cred.cookie_hdr.c_str()];
+        }
+        std::string aerr;
+        NSDictionary* amd = get_store_amd(false, &aerr);
+        if (amd) {
+          for (NSString* k in @[@"X-Apple-AMD", @"X-Apple-AMD-M", @"X-Apple-AMD-RINFO"]) {
+            if ([amd[k] isKindOfClass:[NSString class]] && [amd[k] length] > 0) h[k] = amd[k];
+          }
+        }
+        return h;
+      };
+
+      auto post_with_amd_retry = [&](NSString* urlStr, NSString* contentType, NSDictionary* plistDict) -> HttpResponseEx {
+        NSData* bodyData = encode_xml_plist(plistDict);
+        HttpResponseEx r = sync_https_request_ex(@"POST", urlStr, make_headers(contentType), bodyData, false);
+        bool needReprov = (r.amd_action.length > 0);
+        if (!needReprov && r.status == 200 && r.body.length > 0) {
+          std::string pe;
+          NSDictionary* doc = parse_plist_dict(r.body, &pe);
+          if (doc && plist_scalar_str(doc[@"failureType"]) == "5392") needReprov = true;
+        }
+        if (needReprov) {
+          std::string aerr;
+          (void)get_store_amd(true, &aerr);
+          r = sync_https_request_ex(@"POST", urlStr, make_headers(contentType), bodyData, false);
+        }
+        return r;
+      };
+
+      auto try_extract_songlist = [&](const HttpResponseEx& resp, const char* stageTag,
+                                      std::string& failOut, std::string& msgOut) -> bool {
+        failOut.clear();
+        msgOut.clear();
+        if (resp.status != 200 || resp.body.length == 0) {
+          msgOut = "HTTP " + std::to_string(resp.status);
+          return false;
+        }
+        std::string pe;
+        NSDictionary* doc = parse_plist_dict(resp.body, &pe);
+        if (!doc) {
+          msgOut = "not_plist";
+          return false;
+        }
+        failOut = plist_scalar_str(doc[@"failureType"]);
+        msgOut = plist_scalar_str(doc[@"customerMessage"]);
+        if (!failOut.empty()) return false;
+        NSArray* songs = [doc[@"songList"] isKindOfClass:[NSArray class]] ? (NSArray*)doc[@"songList"] : nil;
+        if (songs.count == 0 || ![songs[0] isKindOfClass:[NSDictionary class]]) return false;
+        NSDictionary* it0 = (NSDictionary*)songs[0];
+        if (it0[@"dpInfo"] != nil || it0[@"dp-info"] != nil) {
+          msgOut = "has_dpinfo";
+          return false;
+        }
+        NSString* urlStr = [it0[@"URL"] isKindOfClass:[NSString class]] ? it0[@"URL"] : nil;
+        NSURL* parsedUrl = urlStr.length ? [NSURL URLWithString:urlStr] : nil;
+        if (!parsedUrl || ![parsedUrl.scheme.lowercaseString isEqualToString:@"https"] ||
+            !is_apple_store_host(parsedUrl.host)) {
+          msgOut = "bad_asset_url";
+          return false;
+        }
+
+        // Normalize into a clean purchaseSuccess XML plist that appstored accepts directly
+        NSMutableDictionary* norm = [doc mutableCopy];
+        norm[@"status"] = @0;
+        norm[@"jingleDocType"] = @"purchaseSuccess";
+        if (!norm[@"dsPersonId"]) {
+          norm[@"dsPersonId"] = [NSString stringWithUTF8String:cred.dsid.c_str()];
+        }
+        [norm removeObjectForKey:@"failureType"];
+        [norm removeObjectForKey:@"dialog"];
+        [norm removeObjectForKey:@"authorized"];
+        NSData* encoded = encode_xml_plist(norm);
+        if (!encoded.length) return false;
+        plist_out.assign(static_cast<const uint8_t*>(encoded.bytes),
+                         static_cast<const uint8_t*>(encoded.bytes) + encoded.length);
+        {
+          std::lock_guard<std::mutex> lk(mu_);
+          ++cfg_hits_;
+        }
+        NSArray* sinfs = [it0[@"sinfs"] isKindOfClass:[NSArray class]] ? it0[@"sinfs"] : nil;
+        logf("CFG    acquire OK cred=%s stage=%s item=%llu evid=%s songs=%lu sinfs=%lu host=%s bytes=%zu",
+             cred.tag, stageTag, static_cast<unsigned long long>(itemId),
+             evid.empty() ? "none" : evid.c_str(),
+             static_cast<unsigned long>(songs.count),
+             static_cast<unsigned long>(sinfs.count),
+             parsedUrl.host.UTF8String ?: "?", plist_out.size());
+        return true;
+      };
+
+      auto run_ent_download = [&](std::string& failOut, std::string& msgOut) -> bool {
+        if (evid.empty()) {
+          msgOut = "no_evid";
+          return false;
+        }
+        NSString* url = [NSString stringWithFormat:@"%s?guid=%s", kEntDownloadUrl, guid.c_str()];
+        NSDictionary* payload = @{
+          @"creditDisplay": @"",
+          @"guid": [NSString stringWithUTF8String:guid.c_str()],
+          @"kbsync": [NSString stringWithUTF8String:kbsyncB64.c_str()],
+          @"salableAdamId": [NSString stringWithFormat:@"%llu", static_cast<unsigned long long>(itemId)],
+          @"serialNumber": serialB64,
+          @"externalVersionId": [NSString stringWithUTF8String:evid.c_str()],
+        };
+        HttpResponseEx r = post_with_amd_retry(url, @"application/x-www-form-urlencoded; charset=utf-8", payload);
+        return try_extract_songlist(r, "ent/download", failOut, msgOut);
+      };
+
+      auto run_free_purchase = [&](std::string& failOut, std::string& msgOut) -> bool {
+        NSString* host = cred.pod.empty()
+            ? @"buy.itunes.apple.com"
+            : [NSString stringWithFormat:@"p%s-buy.itunes.apple.com", cred.pod.c_str()];
+        NSString* url = [NSString stringWithFormat:@"https://%@/WebObjects/MZFinance.woa/wa/buyProduct", host];
+        const char* pricings[2] = {"STDQ", "GAME"};
+        for (int pi = 0; pi < 2; ++pi) {
+          NSDictionary* payload = @{
+            @"appExtVrsId": @"0",
+            @"buyWithoutAuthorization": @"true",
+            @"clientCorrelationKey": [[NSUUID UUID] UUIDString],
+            @"guid": [NSString stringWithUTF8String:guid.c_str()],
+            @"hasAskedToFulfillPreorder": @"true",
+            @"hasBeenAuthedForBuy": @YES,
+            @"hasDoneAgeCheck": @"true",
+            @"needDiv": @"0",
+            @"origPage": [NSString stringWithFormat:@"Software-%llu", static_cast<unsigned long long>(itemId)],
+            @"origPageLocation": @"Buy",
+            @"price": @"0",
+            @"pricingParameters": [NSString stringWithUTF8String:pricings[pi]],
+            @"productType": @"C",
+            @"salableAdamId": @(itemId),
+          };
+          HttpResponseEx r = post_with_amd_retry(url, @"application/x-apple-plist", payload);
+          failOut.clear();
+          msgOut.clear();
+          if (r.status == 500) {
+            logf("CFG    MZFinance buyProduct HTTP 500 (treating as license already exists) item=%llu",
+                 static_cast<unsigned long long>(itemId));
+            return true;
+          }
+          if (r.status != 200 || r.body.length == 0) {
+            msgOut = "HTTP " + std::to_string(r.status);
+            return false;
+          }
+          std::string pe;
+          NSDictionary* doc = parse_plist_dict(r.body, &pe);
+          if (!doc) {
+            msgOut = "not_plist";
+            return false;
+          }
+          failOut = plist_scalar_str(doc[@"failureType"]);
+          msgOut = plist_scalar_str(doc[@"customerMessage"]);
+          std::string jdt = plist_scalar_str(doc[@"jingleDocType"]);
+          bool st0 = ([doc[@"status"] isKindOfClass:[NSNumber class]] &&
+                      [(NSNumber*)doc[@"status"] integerValue] == 0);
+          logf("CFG    MZFinance buyProduct cred=%s pp=%s item=%llu http=%ld fail=%s jdt=%s st0=%d msg=\"%s\"",
+               cred.tag, pricings[pi], static_cast<unsigned long long>(itemId),
+               r.status, failOut.c_str(), jdt.c_str(), st0 ? 1 : 0, msgOut.c_str());
+          if (failOut == "5002" || (failOut.empty() && jdt == "purchaseSuccess" && st0)) {
+            return true;
+          }
+          if (failOut == "2059" && pi == 0) continue;  // retry with GAME pricing
+          return false;
+        }
+        return false;
+      };
+
+      std::string failCode;
+      std::string failMsg;
+
+      // Step 1: ent/download
+      if (run_ent_download(failCode, failMsg)) {
+        if (status_out) *status_out = 200;
+        return true;
+      }
+      logf("CFG    ent/download miss cred=%s item=%llu fail=%s msg=\"%s\"",
+           cred.tag, static_cast<unsigned long long>(itemId), failCode.c_str(), failMsg.c_str());
+
+      // Step 2: if 9610 (LicenseRequired), purchase free license then retry ent/download
+      if (failCode == "9610" && autoPurchase) {
+        std::string pFail;
+        std::string pMsg;
+        if (run_free_purchase(pFail, pMsg)) {
+          if (run_ent_download(failCode, failMsg)) {
+            if (status_out) *status_out = 200;
+            return true;
+          }
+          logf("CFG    ent/download retry miss cred=%s item=%llu fail=%s msg=\"%s\"",
+               cred.tag, static_cast<unsigned long long>(itemId), failCode.c_str(), failMsg.c_str());
+        } else {
+          failCode = pFail;
+          failMsg = pMsg;
+        }
+      }
+
+      bool isAuthFail = (failCode == "1008" || failCode == "2034" || failCode == "2042" ||
+                         failCode == "5002" || failMsg == "Your password has changed.");
+      if (isAuthFail) {
+        anyAuthErr = true;
+        lastErr = "auth failed (" + failCode + ")";
+        if (cred.is_saved) {
+          logf("CFG    saved Configurator token rejected (%s); clearing", failCode.c_str());
+          erase_configurator_session();
+        }
+        continue;
+      }
+
+      // Step 3: fallback volumeStoreDownloadProduct
+      {
+        NSString* host = cred.pod.empty()
+            ? @"buy.itunes.apple.com"
+            : [NSString stringWithFormat:@"p%s-buy.itunes.apple.com", cred.pod.c_str()];
+        NSString* url = [NSString stringWithFormat:@"https://%@/WebObjects/MZFinance.woa/wa/volumeStoreDownloadProduct?guid=%s",
+                         host, guid.c_str()];
+        NSMutableDictionary* payload = [NSMutableDictionary dictionaryWithDictionary:@{
+          @"creditDisplay": @"",
+          @"guid": [NSString stringWithUTF8String:guid.c_str()],
+          @"salableAdamId": @(itemId),
+          @"serialNumber": @"0",
+        }];
+        if (!evid.empty()) payload[@"externalVersionId"] = [NSString stringWithUTF8String:evid.c_str()];
+        HttpResponseEx r = post_with_amd_retry(url, @"application/x-apple-plist", payload);
+        std::string vFail, vMsg;
+        if (try_extract_songlist(r, "volumeStore", vFail, vMsg)) {
+          if (status_out) *status_out = 200;
+          return true;
+        }
+        logf("CFG    volumeStore miss cred=%s item=%llu fail=%s msg=\"%s\"",
+             cred.tag, static_cast<unsigned long long>(itemId), vFail.c_str(), vMsg.c_str());
+      }
+
+      // Step 4: fallback DownloadDispatch /r/redownload
+      {
+        NSString* url = [NSString stringWithFormat:@"%s?guid=%s", kRedownloadUrl, guid.c_str()];
+        NSMutableDictionary* payload = [NSMutableDictionary dictionaryWithDictionary:@{
+          @"creditDisplay": @"",
+          @"guid": [NSString stringWithUTF8String:guid.c_str()],
+          @"salableAdamId": @(itemId),
+          @"serialNumber": @"0",
+        }];
+        if (!evid.empty()) payload[@"appExtVrsId"] = [NSString stringWithUTF8String:evid.c_str()];
+        HttpResponseEx r = post_with_amd_retry(url, @"application/x-apple-plist", payload);
+        std::string rFail, rMsg;
+        if (try_extract_songlist(r, "redownload", rFail, rMsg)) {
+          if (status_out) *status_out = 200;
+          return true;
+        }
+        logf("CFG    redownload miss cred=%s item=%llu fail=%s msg=\"%s\"",
+             cred.tag, static_cast<unsigned long long>(itemId), rFail.c_str(), rMsg.c_str());
+      }
+
+      if (!failMsg.empty()) lastErr = failMsg;
+      else if (!failCode.empty()) lastErr = "failureType=" + failCode;
+    }
+
+    if (status_out) *status_out = anyAuthErr ? 401 : 502;
+    if (needs_auth_out) *needs_auth_out = anyAuthErr;
+    if (err_out) *err_out = lastErr;
+    return false;
+  }
+
   NSDictionary* health() {
     std::lock_guard<std::mutex> lk(mu_);
     return @{
@@ -686,7 +1533,9 @@ class AuthState {
       @"provisioned": @(gsa_profile_ != nullptr),
       @"store_provisioned": @(store_profile_ != nullptr),
       @"sap_ready": @(sap_ != nullptr && sap_->ready()),
+      @"configurator_authenticated": @(cfg_session_.valid()),
       @"device_id": [NSString stringWithUTF8String:device_id_.c_str()],
+      @"serial_number": [NSString stringWithUTF8String:serial_number_.c_str()],
       @"hardware_hex": [NSString stringWithUTF8String:to_hex(hw_.data(), hw_.size(), true).c_str()],
       @"store_guid": [NSString stringWithUTF8String:store_guid_.c_str()],
       @"routing_info": [NSString stringWithUTF8String:routing_info_.c_str()],
@@ -696,6 +1545,7 @@ class AuthState {
       @"md_profiles": @(md_profiles_.size()),
       @"kbsync_hits": @(kbsync_hits_),
       @"sap_hits": @(sap_hits_),
+      @"cfg_hits": @(cfg_hits_),
     };
   }
 
@@ -703,6 +1553,7 @@ class AuthState {
   std::string identity_path() const { return state_dir_ + "/identity.json"; }
   std::string gsa_profile_path() const { return state_dir_ + "/gsa_profile.bin"; }
   std::string store_profile_path() const { return state_dir_ + "/store_profile.bin"; }
+  std::string configurator_session_path() const { return state_dir_ + "/configurator_session.json"; }
   std::string md_profile_path(uint64_t dsid) const {
     char buf[64];
     snprintf(buf, sizeof(buf), "/md_%llu.bin", static_cast<unsigned long long>(dsid));
@@ -731,6 +1582,19 @@ class AuthState {
     }
   }
 
+  // Deterministic 10-char Apple Silicon serial derived identically to idroid-nacd.mm
+  static std::string derive_serial_number(const apple_auth::HardwareId& hw,
+                                          const std::string& device_id) {
+    std::string seed = to_hex(hw.data(), hw.size(), false) + ":" + device_id + ":nac-arm64-v1";
+    uint8_t d1[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(seed.data(), static_cast<CC_LONG>(seed.size()), d1);
+    static const char kAlpha[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    char ser[11];
+    for (int i = 0; i < 10; ++i) ser[i] = kAlpha[d1[16 + i] & 31u];
+    ser[10] = '\0';
+    return std::string(ser);
+  }
+
   void load_or_create_identity_locked() {
     std::vector<uint8_t> raw;
     if (read_file_bytes(identity_path(), raw)) {
@@ -754,9 +1618,10 @@ class AuthState {
           memcpy(hw_.data(), hb.data(), 20);
           local_user_hash_ = [luh UTF8String];
           store_guid_ = [sg UTF8String];
+          serial_number_ = derive_serial_number(hw_, device_id_);
           if ([ri isKindOfClass:[NSString class]]) routing_info_ = [ri UTF8String];
-          logf("INIT   loaded v%d identity device_id=%s routing=%s",
-               kIdentitySchemaVersion, device_id_.c_str(),
+          logf("INIT   loaded v%d identity device_id=%s serial=%s routing=%s",
+               kIdentitySchemaVersion, device_id_.c_str(), serial_number_.c_str(),
                routing_info_.empty() ? "(none)" : routing_info_.c_str());
           return;
         }
@@ -774,10 +1639,11 @@ class AuthState {
     uint8_t sg_raw[6];
     arc4random_buf(sg_raw, sizeof(sg_raw));
     store_guid_ = to_hex(sg_raw, sizeof(sg_raw), true);
+    serial_number_ = derive_serial_number(hw_, device_id_);
     routing_info_.clear();
     save_identity_locked();
-    logf("INIT   created v%d identity device_id=%s store_guid=%s",
-         kIdentitySchemaVersion, device_id_.c_str(), store_guid_.c_str());
+    logf("INIT   created v%d identity device_id=%s serial=%s store_guid=%s",
+         kIdentitySchemaVersion, device_id_.c_str(), serial_number_.c_str(), store_guid_.c_str());
   }
 
   void save_identity_locked() {
@@ -1108,17 +1974,168 @@ class AuthState {
     }
   }
 
+  void load_configurator_session_locked() {
+    std::vector<uint8_t> raw;
+    if (!read_file_bytes(configurator_session_path(), raw)) return;
+    NSData* d = [NSData dataWithBytes:raw.data() length:raw.size()];
+    id obj = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
+    if (![obj isKindOfClass:[NSDictionary class]]) return;
+    NSDictionary* j = (NSDictionary*)obj;
+    std::string g = plist_scalar_str(j[@"guid"]);
+    std::string dsid = plist_scalar_str(j[@"dsid"]);
+    std::string tok = plist_scalar_str(j[@"password_token"]);
+    if (g != store_guid_ || dsid.empty() || tok.empty()) return;
+    cfg_session_.guid = g;
+    cfg_session_.dsid = dsid;
+    cfg_session_.password_token = tok;
+    cfg_session_.pod = plist_scalar_str(j[@"pod"]);
+    cfg_session_.storefront = plist_scalar_str(j[@"storefront"]);
+    cfg_session_.cookies.clear();
+    if ([j[@"cookies"] isKindOfClass:[NSDictionary class]]) {
+      NSDictionary* ck = (NSDictionary*)j[@"cookies"];
+      for (id k in ck) {
+        if ([k isKindOfClass:[NSString class]] && [ck[k] isKindOfClass:[NSString class]]) {
+          cfg_session_.cookies[[(NSString*)k UTF8String]] = [(NSString*)ck[k] UTF8String];
+        }
+      }
+    }
+    logf("INIT   loaded saved Configurator session dsid=%s pod=%s cookies=%zu",
+         cfg_session_.dsid.c_str(),
+         cfg_session_.pod.empty() ? "default" : cfg_session_.pod.c_str(),
+         cfg_session_.cookies.size());
+  }
+
+  void save_configurator_session_locked() {
+    NSMutableDictionary* ck = [NSMutableDictionary dictionaryWithCapacity:cfg_session_.cookies.size()];
+    for (const auto& kv : cfg_session_.cookies) {
+      ck[[NSString stringWithUTF8String:kv.first.c_str()]] =
+          [NSString stringWithUTF8String:kv.second.c_str()];
+    }
+    NSDictionary* j = @{
+      @"guid": [NSString stringWithUTF8String:cfg_session_.guid.c_str()],
+      @"dsid": [NSString stringWithUTF8String:cfg_session_.dsid.c_str()],
+      @"password_token": [NSString stringWithUTF8String:cfg_session_.password_token.c_str()],
+      @"pod": [NSString stringWithUTF8String:cfg_session_.pod.c_str()],
+      @"storefront": [NSString stringWithUTF8String:cfg_session_.storefront.c_str()],
+      @"cookies": ck,
+    };
+    NSData* d = [NSJSONSerialization dataWithJSONObject:j options:0 error:nil];
+    if (d) write_file_atomic(configurator_session_path(), d.bytes, d.length);
+  }
+
+  static std::string lookup_ios_external_version(uint64_t itemId, const std::string& cc) {
+    NSDictionary<NSString*, NSString*>* hdrs = @{
+      @"User-Agent": [NSString stringWithUTF8String:kConfiguratorUserAgent],
+      @"Accept": @"application/json",
+    };
+    const char* platforms[3] = {"enterprisestore", "iphone", "ipad"};
+    NSString* idKey = [NSString stringWithFormat:@"%llu", static_cast<unsigned long long>(itemId)];
+    for (int i = 0; i < 3; ++i) {
+      NSString* url = [NSString stringWithFormat:
+          @"https://uclient-api.itunes.apple.com/WebObjects/MZStorePlatform.woa/wa/lookup"
+           "?version=2&id=%llu&p=mdm-lockup&caller=MDM&platform=%s&cc=%s&l=en",
+          static_cast<unsigned long long>(itemId), platforms[i], cc.c_str()];
+      HttpResponseEx r = sync_https_request_ex(@"GET", url, hdrs, nil, true);
+      if (r.status != 200 || r.body.length == 0) continue;
+      id obj = [NSJSONSerialization JSONObjectWithData:r.body options:0 error:nil];
+      if (![obj isKindOfClass:[NSDictionary class]]) continue;
+      NSDictionary* results = [((NSDictionary*)obj)[@"results"] isKindOfClass:[NSDictionary class]]
+          ? ((NSDictionary*)obj)[@"results"] : nil;
+      NSDictionary* entry = [results[idKey] isKindOfClass:[NSDictionary class]] ? results[idKey] : nil;
+      NSArray* offers = [entry[@"offers"] isKindOfClass:[NSArray class]] ? entry[@"offers"] : nil;
+      if (offers.count == 0 || ![offers[0] isKindOfClass:[NSDictionary class]]) continue;
+      NSDictionary* ver = [offers[0][@"version"] isKindOfClass:[NSDictionary class]]
+          ? offers[0][@"version"] : nil;
+      std::string extId = plist_scalar_str(ver[@"externalId"]);
+      if (!extId.empty() && extId != "0" && is_all_digits(extId)) return extId;
+    }
+    return "";
+  }
+
+  bool prepare_configurator_sap(NSString* certUrl, NSString* setupUrl, std::string* err_out) {
+    {
+      std::lock_guard<std::mutex> lk(mu_);
+      if (cfg_sap_ && cfg_sap_->ready()) return true;
+    }
+    NSDictionary<NSString*, NSString*>* certHdrs = @{
+      @"User-Agent": [NSString stringWithUTF8String:kConfiguratorUserAgent],
+      @"Accept-Language": @"en",
+      @"X-Apple-Client-Application": [NSString stringWithUTF8String:kConfiguratorClientApp],
+    };
+    HttpResponseEx certResp = sync_https_request_ex(@"GET", certUrl, certHdrs, nil, true);
+    if (certResp.status != 200 || certResp.body.length == 0) {
+      if (err_out) *err_out = "Configurator SAP cert fetch failed HTTP " + std::to_string(certResp.status);
+      return false;
+    }
+    std::string perr;
+    NSDictionary* certDoc = parse_plist_dict(certResp.body, &perr);
+    NSData* certBytes = certDoc ? extract_binary_field(certDoc, @"sign-sap-setup-cert") : nil;
+    if (!certBytes.length) {
+      if (err_out) *err_out = "Configurator SAP cert missing sign-sap-setup-cert";
+      return false;
+    }
+
+    NSString* setupCandidates[2] = {
+      [NSString stringWithUTF8String:kConfiguratorSapSetupUrl],
+      setupUrl,
+    };
+    std::string lastErr = "Configurator SAP setup failed";
+    for (int si = 0; si < 2; ++si) {
+      NSString* su = setupCandidates[si];
+      if (!su.length || (si == 1 && [su isEqualToString:setupCandidates[0]])) continue;
+      try {
+        auto pending = std::make_unique<apple_auth::SapSession>(
+            apple_auth::ByteView(static_cast<const uint8_t*>(certBytes.bytes), certBytes.length),
+            apple_auth::SapPlatform::macos);
+        auto req_view = pending->request();
+        NSData* reqBuf = [NSData dataWithBytes:req_view.data() length:req_view.size()];
+        NSData* setupBody = encode_xml_plist(@{@"sign-sap-setup-buffer": reqBuf});
+        NSDictionary<NSString*, NSString*>* setupHdrs = @{
+          @"User-Agent": [NSString stringWithUTF8String:kConfiguratorUserAgent],
+          @"Content-Type": @"application/x-plist",
+          @"Accept-Language": @"en",
+          @"X-Apple-Client-Application": [NSString stringWithUTF8String:kConfiguratorClientApp],
+        };
+        HttpResponseEx sresp = sync_https_request_ex(@"POST", su, setupHdrs, setupBody, true);
+        if (sresp.status != 200 || sresp.body.length == 0) {
+          lastErr = "Configurator SAP setup HTTP " + std::to_string(sresp.status);
+          continue;
+        }
+        NSDictionary* sdoc = parse_plist_dict(sresp.body, &perr);
+        NSData* replyBuf = sdoc ? extract_binary_field(sdoc, @"sign-sap-setup-buffer") : nil;
+        if (!replyBuf.length) {
+          lastErr = "Configurator SAP setup missing reply buffer";
+          continue;
+        }
+        pending->finish(apple_auth::ByteView(static_cast<const uint8_t*>(replyBuf.bytes), replyBuf.length));
+        {
+          std::lock_guard<std::mutex> lk(mu_);
+          cfg_sap_ = std::move(pending);
+        }
+        logf("CFG    Configurator SAP-200 session ready");
+        return true;
+      } catch (const std::exception& e) {
+        lastErr = std::string("Configurator SapSession failed: ") + e.what();
+      }
+    }
+    if (err_out) *err_out = lastErr;
+    return false;
+  }
+
   std::string state_dir_;
   std::mutex mu_;
   std::string device_id_;
   apple_auth::HardwareId hw_{};
   std::string local_user_hash_;
   std::string store_guid_;
+  std::string serial_number_;
   std::string routing_info_;
   std::unique_ptr<apple_auth::Profile> gsa_profile_;
   std::unique_ptr<apple_auth::Profile> store_profile_;
   std::unordered_map<uint64_t, std::unique_ptr<apple_auth::Profile>> md_profiles_;
   std::unique_ptr<apple_auth::SapSession> sap_;
+  std::unique_ptr<apple_auth::SapSession> cfg_sap_;
+  ConfiguratorSession cfg_session_;
   StoreProvSlot store_prov_slots_[kMaxProvSlots];
   uint32_t next_prov_sid_ = 0;
   uint64_t gsa_hits_ = 0;
@@ -1126,6 +2143,7 @@ class AuthState {
   uint64_t md_hits_ = 0;
   uint64_t kbsync_hits_ = 0;
   uint64_t sap_hits_ = 0;
+  uint64_t cfg_hits_ = 0;
 };
 
 AuthState* g_state = nullptr;
@@ -1369,6 +2387,32 @@ void* handle_http_client(void* arg) {
       } else {
         write_json(fd, 503, "Service Unavailable",
                    @{@"error": [NSString stringWithUTF8String:err.c_str()]});
+      }
+    } else if (method == "GET" && path == "/v1/configurator/status") {
+      write_json(fd, 200, "OK", g_state->configurator_status());
+    } else if (method == "POST" && path == "/v1/configurator/erase") {
+      g_state->erase_configurator_session();
+      write_json(fd, 200, "OK", @{@"erased": @YES});
+    } else if (method == "POST" && path == "/v1/configurator/auth") {
+      int st = 500;
+      NSDictionary* res = g_state->configurator_auth(req_body, &st);
+      const char* text = (st == 200) ? "OK" : (st == 400 ? "Bad Request" :
+                         (st == 401 ? "Unauthorized" : "Service Unavailable"));
+      write_json(fd, st, text, res ?: @{@"ok": @NO});
+    } else if (method == "POST" && path == "/v1/configurator/acquire") {
+      std::vector<uint8_t> plist;
+      int st = 500;
+      std::string err;
+      bool needs_auth = false;
+      if (g_state->configurator_acquire(req_body, plist, &st, &err, &needs_auth)) {
+        write_http_response(fd, 200, "OK", "application/x-apple-plist", plist.data(), plist.size());
+      } else {
+        const char* text = (st == 400) ? "Bad Request" : (st == 401 ? "Unauthorized" : "Bad Gateway");
+        write_json(fd, st, text, @{
+          @"ok": @NO,
+          @"needs_auth": @(needs_auth),
+          @"error": [NSString stringWithUTF8String:err.c_str()],
+        });
       }
     } else {
       write_json(fd, 404, "Not Found", @{@"error": @"not found"});

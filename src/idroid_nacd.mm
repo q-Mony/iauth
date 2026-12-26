@@ -355,14 +355,15 @@ struct SyntheticIdentity {
   std::string os_version = "26A434";
   uint32_t os_revision = 199506u;
   std::string hw_model = "Mac14,2";
-  std::string platform_uuid = "A1B2C3D4-E5F6-4789-ABCD-EF0123456789";
-  std::string boot_uuid = "B2C3D4E5-F6A7-4890-BCDE-F0123456789A";
-  std::string serial_number = "C02ZJ123MD";
-  std::string mlb = "C0212340000123456";
+  std::string platform_uuid;
+  std::string boot_uuid;
+  std::string serial_number;
+  std::string mlb;
   std::array<uint8_t, 4> board_id = {0x04, 0x00, 0x00, 0x00};
-  std::array<uint8_t, 6> wifi_mac = {0x02, 0x11, 0x22, 0x33, 0x44, 0x55};
-  std::array<uint8_t, 8> ecid_le = {0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x00};
-  std::string unique_device_id = "00008112-0011223344556677";
+  std::array<uint8_t, 6> wifi_mac = {};
+  std::array<uint8_t, 8> ecid_le = {};
+  std::string unique_device_id;
+  bool from_identity_json = false;
 
   static std::string format_uuid_v4(const uint8_t b[16]) {
     uint8_t u[16];
@@ -377,75 +378,107 @@ struct SyntheticIdentity {
     return buf;
   }
 
+  static bool try_load_from_state_dir(const std::string& state_dir, SyntheticIdentity& out_id) {
+    Bytes raw;
+    if (!read_file_bytes(state_dir + "/identity.json", 65536, raw)) return false;
+    if (!id_obj_parse(raw, out_id)) return false;
+    out_id.from_identity_json = true;
+    return true;
+  }
+
   static SyntheticIdentity load_from_state_dir(const std::string& state_dir) {
     SyntheticIdentity id;
-    Bytes raw;
-    if (!read_file_bytes(state_dir + "/identity.json", 65536, raw)) return id;
-    id_obj_parse(raw, id);
+    const std::string path = state_dir + "/identity.json";
+    // Retry briefly in case idroid-anisetted is still writing identity.json at boot.
+    for (int attempt = 0; attempt < 5; ++attempt) {
+      if (try_load_from_state_dir(state_dir, id)) return id;
+      if (attempt < 4) usleep(200000);
+    }
+    // Never fall back to hardcoded shared values; generate an ephemeral per-run random identity.
+    @autoreleasepool {
+      NSString* randUuid = [[NSUUID UUID] UUIDString];
+      std::string uuidStr = randUuid.UTF8String ? randUuid.UTF8String : "00000000-0000-4000-8000-000000000000";
+      uint8_t randHw[20];
+      arc4random_buf(randHw, sizeof(randHw));
+      char hwHex[41];
+      static const char kHex[] = "0123456789abcdef";
+      for (size_t i = 0; i < sizeof(randHw); ++i) {
+        hwHex[i * 2] = kHex[randHw[i] >> 4];
+        hwHex[i * 2 + 1] = kHex[randHw[i] & 0x0Fu];
+      }
+      hwHex[40] = '\0';
+      derive_from_seed(uuidStr, std::string(hwHex) + ":" + uuidStr + ":nac-arm64-v1", id);
+    }
+    id.from_identity_json = false;
+    logf("WARN   %s unavailable; using ephemeral random NAC identity (serial=%s)",
+         path.c_str(), id.serial_number.c_str());
     return id;
   }
 
  private:
-  static void id_obj_parse(const Bytes& raw, SyntheticIdentity& out_id) {
+  static void derive_from_seed(const std::string& platform_uuid, const std::string& seed,
+                               SyntheticIdentity& out_id) {
+    out_id.platform_uuid = platform_uuid;
+
+    uint8_t d1[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(seed.data(), static_cast<CC_LONG>(seed.size()), d1);
+    std::string seed2 = seed + ":2";
+    uint8_t d2[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(seed2.data(), static_cast<CC_LONG>(seed2.size()), d2);
+
+    // Boot UUID
+    out_id.boot_uuid = format_uuid_v4(d1);
+
+    // 10-character Apple Silicon serial (uppercase alphanumeric without I/O/L/U)
+    static const char kAlpha[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    char ser[11];
+    for (int i = 0; i < 10; ++i) ser[i] = kAlpha[d1[16 + i] & 31u];
+    ser[10] = '\0';
+    out_id.serial_number = ser;
+
+    // 17-character MLB serial
+    char mlb_buf[18];
+    mlb_buf[0] = 'C';
+    mlb_buf[1] = '0';
+    mlb_buf[2] = '2';
+    for (int i = 0; i < 14; ++i) mlb_buf[3 + i] = kAlpha[d2[i] & 31u];
+    mlb_buf[17] = '\0';
+    out_id.mlb = mlb_buf;
+
+    // Wi-Fi MAC (locally administered unicast)
+    out_id.wifi_mac = {0x02, d2[14], d2[15], d2[16], d2[17], d2[18]};
+
+    // Consistent 56-bit ECID shared between IODeviceTree:/chosen unique-chip-id (LE)
+    // and MGCopyAnswer("UniqueDeviceID") ("00008112-<16-hex-ECID>")
+    uint64_t ecid = 0;
+    for (int i = 0; i < 7; ++i) {
+      ecid = (ecid << 8) | static_cast<uint64_t>(d2[19 + i]);
+    }
+    if (ecid == 0) ecid = 1ULL;
+    for (int i = 0; i < 8; ++i) {
+      out_id.ecid_le[i] = static_cast<uint8_t>((ecid >> (i * 8)) & 0xFFu);
+    }
+    char udid[32];
+    snprintf(udid, sizeof(udid), "00008112-%016llX", static_cast<unsigned long long>(ecid));
+    out_id.unique_device_id = udid;
+  }
+
+  static bool id_obj_parse(const Bytes& raw, SyntheticIdentity& out_id) {
     @autoreleasepool {
       NSData* data = [NSData dataWithBytes:raw.data() length:raw.size()];
       id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-      if (![obj isKindOfClass:[NSDictionary class]]) return;
+      if (![obj isKindOfClass:[NSDictionary class]]) return false;
       NSDictionary* j = (NSDictionary*)obj;
       NSString* devId = [j[@"device_id"] isKindOfClass:[NSString class]] ? j[@"device_id"] : nil;
       NSString* hwHex = [j[@"hardware_hex"] isKindOfClass:[NSString class]] ? j[@"hardware_hex"] : nil;
-
-      if (devId.length == 36 && devId.UTF8String) {
-        out_id.platform_uuid = devId.UTF8String;
+      if (devId.length != 36 || !devId.UTF8String || hwHex.length != 40 || !hwHex.UTF8String) {
+        return false;
       }
-      std::string seed;
-      if (hwHex.length > 0 && hwHex.UTF8String) seed += hwHex.UTF8String;
-      seed += ":";
-      if (devId.length > 0 && devId.UTF8String) seed += devId.UTF8String;
-      if (seed.size() <= 1) return;
-      seed += ":nac-arm64-v1";
-
-      uint8_t d1[CC_SHA256_DIGEST_LENGTH];
-      CC_SHA256(seed.data(), static_cast<CC_LONG>(seed.size()), d1);
-      std::string seed2 = seed + ":2";
-      uint8_t d2[CC_SHA256_DIGEST_LENGTH];
-      CC_SHA256(seed2.data(), static_cast<CC_LONG>(seed2.size()), d2);
-
-      // Boot UUID
-      out_id.boot_uuid = format_uuid_v4(d1);
-
-      // 10-character Apple Silicon serial (uppercase alphanumeric without I/O/L/U)
-      static const char kAlpha[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-      char ser[11];
-      for (int i = 0; i < 10; ++i) ser[i] = kAlpha[d1[16 + i] & 31u];
-      ser[10] = '\0';
-      out_id.serial_number = ser;
-
-      // 17-character MLB serial
-      char mlb_buf[18];
-      mlb_buf[0] = 'C';
-      mlb_buf[1] = '0';
-      mlb_buf[2] = '2';
-      for (int i = 0; i < 14; ++i) mlb_buf[3 + i] = kAlpha[d2[i] & 31u];
-      mlb_buf[17] = '\0';
-      out_id.mlb = mlb_buf;
-
-      // Wi-Fi MAC (locally administered unicast)
-      out_id.wifi_mac = {0x02, d2[14], d2[15], d2[16], d2[17], d2[18]};
-
-      // Consistent 56-bit ECID shared between IODeviceTree:/chosen unique-chip-id (LE)
-      // and MGCopyAnswer("UniqueDeviceID") ("00008112-<16-hex-ECID>")
-      uint64_t ecid = 0;
-      for (int i = 0; i < 7; ++i) {
-        ecid = (ecid << 8) | static_cast<uint64_t>(d2[19 + i]);
-      }
-      if (ecid == 0) ecid = 0x0011223344556677ULL;
-      for (int i = 0; i < 8; ++i) {
-        out_id.ecid_le[i] = static_cast<uint8_t>((ecid >> (i * 8)) & 0xFFu);
-      }
-      char udid[32];
-      snprintf(udid, sizeof(udid), "00008112-%016llX", static_cast<unsigned long long>(ecid));
-      out_id.unique_device_id = udid;
+      std::string hwLower = hwHex.lowercaseString.UTF8String ?: "";
+      std::string devStr = devId.UTF8String;
+      if (hwLower.size() != 40 || devStr.size() != 36) return false;
+      derive_from_seed(devStr, hwLower + ":" + devStr + ":nac-arm64-v1", out_id);
+      return true;
     }
   }
 };
@@ -1073,6 +1106,11 @@ class NacDaemon {
     bool sess = (nac_ctx_ != 0 && (monotonic_ms() - nac_established_ms_) < kSessionTtlMs);
     uint64_t hs = handshakes_;
     uint64_t sc = signed_count_;
+    NSString* idSrc = !engine_ ? @"uninitialized"
+        : (engine_->identity().from_identity_json ? @"identity.json" : @"ephemeral");
+    NSString* serStr = engine_
+        ? [NSString stringWithUTF8String:engine_->identity().serial_number.c_str()]
+        : @"";
     pthread_mutex_unlock(&mu_);
     return @{
       @"ok": @YES,
@@ -1081,6 +1119,8 @@ class NacDaemon {
       @"appleaccount_cached": @(cached),
       @"engine_ready": @(eng),
       @"session_ready": @(sess),
+      @"identity_source": idSrc,
+      @"serial_number": serStr ?: @"",
       @"handshakes": @(hs),
       @"signed_count": @(sc),
     };
@@ -1130,6 +1170,23 @@ class NacDaemon {
   }
 
   bool ensure_engine_locked(std::string* err_out) {
+    // If we started with an ephemeral identity and a valid identity.json has since appeared, upgrade.
+    if (engine_ && !engine_->identity().from_identity_json) {
+      SyntheticIdentity upgraded;
+      if (SyntheticIdentity::try_load_from_state_dir(state_dir_, upgraded)) {
+        Bytes buf;
+        if (load_or_fetch_image_locked(buf)) {
+          try {
+            teardown_session_locked();
+            engine_ = std::make_unique<Arm64NacEngine>(buf, std::move(upgraded));
+            logf("ENGINE upgraded NAC identity to identity.json (serial=%s)",
+                 engine_->identity().serial_number.c_str());
+          } catch (const std::exception& e) {
+            logf("WARN   failed upgrading NAC engine to identity.json: %s", e.what());
+          }
+        }
+      }
+    }
     if (engine_) return true;
     Bytes buf;
     if (!load_or_fetch_image_locked(buf)) {
@@ -1139,9 +1196,11 @@ class NacDaemon {
     try {
       SyntheticIdentity ident = SyntheticIdentity::load_from_state_dir(state_dir_);
       engine_ = std::make_unique<Arm64NacEngine>(buf, std::move(ident));
-      logf("ENGINE Unicorn ARM64 NAC ready (AppleAccount=%zu B model=%s os=%s)",
+      logf("ENGINE Unicorn ARM64 NAC ready (AppleAccount=%zu B model=%s os=%s serial=%s src=%s)",
            buf.size(), engine_->identity().hw_model.c_str(),
-           engine_->identity().os_version.c_str());
+           engine_->identity().os_version.c_str(),
+           engine_->identity().serial_number.c_str(),
+           engine_->identity().from_identity_json ? "identity.json" : "ephemeral");
       return true;
     } catch (const std::exception& e) {
       engine_.reset();

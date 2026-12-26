@@ -45,34 +45,42 @@ fi
 echo "==> Pushing $(basename "$DEB")..."
 $ADB push "$DEB" /data/local/tmp/appleauth.deb
 
+if $ADB shell "run-as dev.idroid.panel true" >/dev/null 2>&1; then
+  RUN_AS_PANEL() { $ADB shell "run-as dev.idroid.panel sh -c '$1'"; }
+else
+  echo "==> dev.idroid.panel is not debuggable; falling back to su..."
+  PANEL_UID="$($ADB shell "su -c 'stat -c %u /data/user/0/dev.idroid.panel/files'" | tr -d '\r\n')"
+  RUN_AS_PANEL() { $ADB shell "su $PANEL_UID -c 'cd /data/user/0/dev.idroid.panel && $1'"; }
+fi
+
 echo "==> Stopping running iDroid app & guest processes..."
 $ADB shell am force-stop dev.idroid.panel
-$ADB shell "run-as dev.idroid.panel sh -c '
-  for p in \$(ps -o pid= -u \$(id -u)); do
-    [ \"\$p\" = \"\$\$\" ] && continue
-    [ \"\$p\" = \"\$PPID\" ] && continue
-    comm=\$(cat /proc/\$p/comm 2>/dev/null || true)
-    case \"\$comm\" in
-      sh|run-as|ps|cat|grep) continue ;;
+RUN_AS_PANEL '
+  for p in $(ps -o pid= -u $(id -u)); do
+    [ "$p" = "$$" ] && continue
+    [ "$p" = "$PPID" ] && continue
+    comm=$(cat /proc/$p/comm 2>/dev/null || true)
+    case "$comm" in
+      sh|run-as|su|ps|cat|grep) continue ;;
       *libikernel*|*ikernel*|launchd|idroid-anisette*|idroid-nacd*)
-        kill -9 \$p 2>/dev/null || true
+        kill -9 $p 2>/dev/null || true
         ;;
     esac
   done
-' 2>/dev/null || true"
+' 2>/dev/null || true
 
 echo "==> Installing package via guest dpkg..."
-$ADB shell "run-as dev.idroid.panel sh -c '
+RUN_AS_PANEL '
   set -e
   mkdir -p files/dev/dpkg files/root/var/jb/tmp
   cp /data/local/tmp/appleauth.deb files/root/var/jb/tmp/appleauth.deb
-  LIB=\$(dirname \$(pm path dev.idroid.panel | sed s/package://))/lib/arm64
-  \"\$LIB/libikernel.so\" --root files/root --scratch files/dev/dpkg --panel-port 0 --sileo \
+  LIB=$(dirname $(pm path dev.idroid.panel | sed s/package://))/lib/arm64
+  "$LIB/libikernel.so" --root files/root --scratch files/dev/dpkg --panel-port 0 --sileo \
     /var/jb/usr/bin/dpkg -i /var/jb/tmp/appleauth.deb
-  \"\$LIB/libikernel.so\" --root files/root --scratch files/dev/dpkg --panel-port 0 --sileo \
-    /var/jb/usr/bin/dpkg -s dev.idroid.ext.appleauth | grep -E \"^(Package|Status|Version):\"
+  "$LIB/libikernel.so" --root files/root --scratch files/dev/dpkg --panel-port 0 --sileo \
+    /var/jb/usr/bin/dpkg -s dev.idroid.ext.appleauth | grep -E "^(Package|Status|Version):"
   rm -f files/root/var/jb/tmp/appleauth.deb
-'"
+'
 $ADB shell rm -f /data/local/tmp/appleauth.deb
 
 if [ "$DO_LAUNCH" -eq 1 ]; then
