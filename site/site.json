@@ -1,0 +1,64 @@
+{
+  "default_language": "en",
+  "guides": ["install", "sign-in", "app-store", "encrypted-apps", "troubleshooting"],
+  "languages": {
+    "en": {
+      "name": "English",
+      "hreflang": "en",
+      "og_locale": "en_US",
+      "og_image_alt": "iAuth: Apple Account, iCloud and App Store for iDroid. Sileo source https://iauth.cc/",
+      "software_description": "iDroid Apple Auth (iAuth) is a free, open-source rootless package for iDroid, the app that runs iOS on Android phones. It adds Apple Account sign-in with two-factor authentication, iCloud sign-in and App Store downloads, all on the phone itself, without a Mac.",
+      "strings": {
+        "skip": "Skip to content",
+        "guides": "Guides",
+        "home": "Home",
+        "breadcrumb": "Breadcrumb",
+        "toc": "On this page",
+        "updated": "Updated",
+        "previous": "Previous",
+        "next": "Next",
+        "copy": "Copy",
+        "copied": "Copied",
+        "copy_failed": "Select and copy it by hand",
+        "source_code": "Source code",
+        "releases": "Releases",
+        "report": "Report a problem",
+        "license": "GPL-3.0 license",
+        "get_idroid": "Get iDroid",
+        "disclaimer": "iAuth is an independent open-source project. It is not affiliated with or endorsed by Apple, and it contains no Apple software. Apple, iCloud, App Store and iPhone are trademarks of Apple Inc.",
+        "suggest_text": "本页有中文版",
+        "suggest_link": "切换到中文",
+        "suggest_close": "关闭"
+      }
+    },
+    "zh": {
+      "name": "中文",
+      "hreflang": "zh-Hans",
+      "og_locale": "zh_CN",
+      "og_image_alt": "iAuth：让 iDroid 用上 Apple 账户、iCloud 和 App Store。Sileo 软件源 https://iauth.cc/",
+      "software_description": "iDroid Apple Auth（简称 iAuth）是 iDroid 的免费开源 rootless 插件包。iDroid 是在安卓手机上运行 iOS 的应用；装上 iAuth 后，可以在其中登录 Apple 账户（支持双重认证）和 iCloud，并从 App Store 下载 App。全部在手机上完成，不需要 Mac。",
+      "strings": {
+        "skip": "跳到正文",
+        "guides": "教程",
+        "home": "首页",
+        "breadcrumb": "当前位置",
+        "toc": "本页内容",
+        "updated": "更新于",
+        "previous": "上一篇",
+        "next": "下一篇",
+        "copy": "复制",
+        "copied": "已复制",
+        "copy_failed": "请手动选中复制",
+        "source_code": "源代码",
+        "releases": "历史版本",
+        "report": "反馈问题",
+        "license": "GPL-3.0 许可证",
+        "get_idroid": "获取 iDroid",
+        "disclaimer": "iAuth 是独立的开源项目，与 Apple 没有关联，也未获其认可，软件包中不含任何 Apple 软件。Apple、iCloud、App Store 和 iPhone 是 Apple Inc. 的商标。",
+        "suggest_text": "This page is available in English",
+        "suggest_link": "Switch to English",
+        "suggest_close": "Close"
+      }
+    }
+  }
+}

@@ -2,6 +2,8 @@
 
 `dev.idroid.ext.appleauth` is an add-on rootless `.deb` package for **iDroid** (`iOS 27.2.1` on arm64 Android) that enables standalone Apple Account, iCloud, and App Store support directly on device—with no tethered Mac required.
 
+**Step-by-step guides and troubleshooting:** [iauth.cc](https://iauth.cc/) · [中文教程](https://iauth.cc/zh/)
+
 ---
 
 ## Features
@@ -27,6 +29,8 @@
 ## Requirements
 
 - **iDroid** running `iOS 27.2.1` (`24B156`, `iPhone14,7`) on an arm64 Android device with rootless `/var/jb` support (Sileo / `dpkg`).
+- In iDroid's settings on the Android side (long-press the iDroid icon → **Settings** → **Device**), both **Sileo and rootless bootstrap** and **Enable tweak injection** turned on. Both are off by default; without tweak injection the package installs but iOS never loads its hooks.
+- An iDroid build newer than `0.12.0` is recommended: signing out depends on [tiann/iDroid#4766](https://github.com/tiann/iDroid/pull/4766), which is not in `0.12.0`.
 - Internet access on the device (the first iCloud sign-in downloads ~55 MB from Apple's official CDN once to initialize on-device qualification and caches it locally).
 
 ---
@@ -41,7 +45,7 @@
    ```
    *(Or open that URL in Safari and tap **Add to Sileo**.)*
 2. Search for **iDroid Apple Auth** (`dev.idroid.ext.appleauth`) and tap **Get** → **Confirm**.
-3. **Restart iDroid** so the background services and compatibility hooks start cleanly.
+3. **Restart iDroid** (iDroid settings → **Shut down all instances**, then open it again) so the background services and compatibility hooks start cleanly.
 
 ### Option 2: Install a `.deb` Package Manually
 

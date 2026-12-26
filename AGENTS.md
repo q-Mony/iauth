@@ -26,7 +26,7 @@
 | `src/selftest.m` (~70 LOC) | On-device smoke test for `:6969` endpoints, `:6968` status, & `AKAnisetteProvisioningController`. |
 | `pkg/var/jb/...` | LaunchDaemon plists (`anisetted`, `nacd`, `fairplayd`), `AuthCompat.plist` allowlist, and the `AppleAuthImporter.app` bundle (`Info.plist`, icons, PkgInfo). |
 | `tools/` | `macos_nac_relay.m` (Mac loopback NAC fallback) and `nac_arm64_proto.cpp` (host ARM64 NAC prototype CLI). |
-| `scripts/build_sileo_repo.py`, `repo/`, `.github/workflows/` | Sileo APT repo generator, landing page/depiction, and GitHub Actions release (`release.yml`) & Pages (`sileo-repo.yml`) workflows. |
+| `scripts/build_sileo_repo.py`, `scripts/build_site.py`, `repo/`, `site/`, `.github/workflows/` | Sileo APT repo generator, `iauth.cc` website (pages and guides in `site/`, English and Chinese; assets/depiction in `repo/`), and GitHub Actions release (`release.yml`) & Pages (`sileo-repo.yml`) workflows. |
 | `DEBIAN/control`, `build.sh`, `build_deps.sh`, `fetch_deps.sh`, `deploy.sh` | Packaging metadata, dependency fetching/patching, cross-build, and adb deploy scripts. |
 
 ## Common Commands

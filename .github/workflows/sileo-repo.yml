@@ -7,7 +7,9 @@ on:
     branches: [main]
     paths:
       - "repo/**"
+      - "site/**"
       - "scripts/build_sileo_repo.py"
+      - "scripts/build_site.py"
       - ".github/workflows/sileo-repo.yml"
   workflow_call:
     inputs:
@@ -111,6 +113,7 @@ jobs:
             --debs-dir downloaded_debs \
             --out-dir _site \
             --static-dir repo \
+            --site-dir site \
             --base-url "$BASE_URL"
           ls -la _site _site/debs
 

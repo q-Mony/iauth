@@ -1,0 +1,80 @@
+title: iAuth troubleshooting: ICLOUD_UNSUPPORTED_DEVICE and more
+description: Fixes for iAuth on iDroid: no effect after installing, ICLOUD_UNSUPPORTED_DEVICE, endless sign-in, gray Sign Out, App Not Compatible, ElleKit conflict, Sileo errors.
+heading: Fix problems with iAuth
+nav: Help
+lede: Find the message or symptom you see. If you haven't yet, first <a href="/install/#update">update iAuth</a>, check that tweak injection is on, and restart iDroid completely. That solves most cases.
+updated: 2026-12-26
+---
+<section data-faq>
+<h2 id="no-effect">iAuth is installed but nothing changed</h2>
+<p>iOS is not loading it. In iDroid's settings on the Android side, open <b>Device</b> and check that both <b>Sileo and rootless bootstrap</b> and <b>Enable tweak injection</b> are on. Then tap <b>Shut down all instances</b> and open iDroid again. If iDroid recently reported safe mode, tweaks were turned off for that start; restart it once more.</p>
+</section>
+
+<section data-faq>
+<h2 id="unsupported-device">ICLOUD_UNSUPPORTED_DEVICE</h2>
+<p>iCloud refused this virtual device after your password and code were accepted. The cause is not fully known yet. First update iAuth and restart iDroid. Then <a href="/sign-in/#reset">start over with a new device identity</a>; one user reported that this fixed it, another that it did not. An Apple Account that is already in use on a real iPhone may work better than a new one, also according to a user. If it stays, add your logs to <a href="{{github}}/issues/1">issue #1</a>.</p>
+</section>
+
+<section data-faq>
+<h2 id="stuck">Sign-in never finishes</h2>
+<p>On the first iCloud sign-in, wait a few minutes: iAuth downloads about 55 MB from Apple. If it is still spinning, check that Safari in iDroid can open websites, restart iDroid and try again. Use iAuth 0.4.5 or later, which ends a sign-in with an error when Apple keeps refusing it instead of trying forever. If nothing helps, <a href="/sign-in/#reset">start over with a new device identity</a>.</p>
+</section>
+
+<section data-faq>
+<h2 id="sign-out">Sign Out is gray: “must be connected to the Internet”</h2>
+<p>Update iDroid to a build newer than 0.12.0. In 0.12.0, iOS does not learn that the phone is online, so it blocks signing out. The fix (<a href="https://github.com/tiann/iDroid/pull/4766">iDroid #4766</a>) is in beta builds published since 24 December 2026. In iDroid's settings, open <b>About and updates</b>, turn on <b>Beta builds</b> and tap <b>Check for updates</b>.</p>
+</section>
+
+<section data-faq>
+<h2 id="password-nothing">The App Store asks for my password, then nothing happens</h2>
+<p>Update both iAuth and iDroid, as for the gray Sign Out button; the two were reported together on iDroid 0.12.0. Then sign out of the App Store, sign in again and retry. If it continues, add your logs to <a href="{{github}}/issues/9">issue #9</a>.</p>
+</section>
+
+<section data-faq>
+<h2 id="not-compatible">“App Not Compatible” or “not compatible with your Mac”</h2>
+<p>Update iAuth to 0.4.4 or later, which gets iPhone-only apps another way. If the message stays, <a href="/app-store/#configurator">check the Configurator session</a>.</p>
+</section>
+
+<section data-faq>
+<h2 id="macos-version">“This application requires macOS 15.2 or later”</h2>
+<p>There is no confirmed fix yet. The App Store treats this phone as a Mac, and some apps ask for a newer macOS than the one iAuth reports to the store. Please add the app's name to <a href="{{github}}/issues/3">issue #3</a>.</p>
+</section>
+
+<section data-faq>
+<h2 id="app-closes">An App Store app installs but does not open</h2>
+<p>It is encrypted. <a href="/encrypted-apps/">Import an authorization for your account</a>, then delete the app and download it again.</p>
+</section>
+
+<section data-faq>
+<h2 id="sign-in-with-apple">An app says to sign in to Apple Account in Settings, but I am signed in</h2>
+<p>Sign in with Apple inside other apps does not work yet. Use the app's phone or email sign-in instead. Progress is in <a href="{{github}}/issues/4">issue #4</a>.</p>
+</section>
+
+<section data-faq>
+<h2 id="ellekit">iAuth won't install together with ElleKit</h2>
+<p>Both packages contain the file <code>/var/jb/usr/lib/TweakInject.dylib</code>, so the package manager refuses to install the second one. For now you have to choose: remove ElleKit, and the tweaks that need it, to use iAuth. Progress is in <a href="{{github}}/issues/11">issue #11</a>.</p>
+</section>
+
+<section data-faq>
+<h2 id="sileo-source">Sileo does not load the source or cannot find the package</h2>
+<p>Check that the address is <code>{{repo_url}}</code>, starting with https, then pull down on the Sources page to refresh. If the package is still missing, restart iDroid and try again, or <a href="/install/#manual">install the .deb file by hand</a>. Some users had to do this; see <a href="{{github}}/issues/7">issue #7</a>.</p>
+</section>
+
+<section data-faq>
+<h2 id="superuser">dpkg: “requested operation requires superuser privilege”</h2>
+<p><code>dpkg</code> was started without root. Open the <code>.deb</code> file in Sileo instead, which has the permission to install packages.</p>
+</section>
+
+<h2 id="logs">Collect logs and report a problem</h2>
+<p>Do this right after the problem, before you open iDroid again: each start overwrites most of the log.</p>
+<ol class="steps">
+<li>In iDroid's settings, open <b>Feedback and diagnostics</b> and tap <b>Share logs</b>. <a href="https://idroid.run/docs/logs/">What the file contains</a></li>
+<li>If you can, add iAuth's own logs from iOS. They contain no email address, password or token:
+<ul>
+<li><code>/var/jb/tmp/anisetted.log</code>: Apple Account and App Store sign-in</li>
+<li><code>/var/jb/tmp/nacd.log</code>: iCloud sign-in</li>
+<li><code>/var/jb/tmp/fairplayd.log</code>: encrypted apps</li>
+<li><code>/var/jb/tmp/auth-compat.log</code>: what iAuth changes inside iOS</li>
+</ul></li>
+<li><a href="{{github}}/issues">Search the existing reports</a>, then add to one or open a new one. Give your phone model, the iDroid version, the iAuth version and what you did. Reports are public, so check screenshots for personal details.</li>
+</ol>

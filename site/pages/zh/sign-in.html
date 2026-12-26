@@ -1,0 +1,49 @@
+title: 在 iDroid 上登录 Apple 账户和 iCloud（安卓手机）
+description: 在 iDroid 中登录 Apple 账户并通过双重认证的步骤，首次登录 iCloud 为什么比较慢，如何退出登录，以及登录一直失败时怎样重新开始。
+heading: 登录 Apple 账户和 iCloud
+nav: 登录账户
+lede: 装好 iAuth 后，在 iOS 的“设置”里登录，步骤和 iPhone 上一样，包括输入双重认证的验证码。全程不需要 Mac。
+updated: 2026-12-26
+---
+<h2 id="before">开始之前</h2>
+<ul>
+<li>已经<a href="/zh/install/">安装 iAuth</a>，打开了插件注入，并在安装后重启过 iDroid。</li>
+<li>能收到双重认证的验证码：把受信任的设备或手机号准备好。</li>
+<li>已连接 Wi-Fi，或者有约 55 MB 的流量可用。</li>
+</ul>
+
+<h2 id="steps">登录</h2>
+<ol class="steps">
+<li>在 iOS 中打开<b>设置</b>，点最上方的登录入口。</li>
+<li>输入 Apple 账户的邮箱或手机号，再输入密码。</li>
+<li>输入受信任设备或短信收到的六位验证码。</li>
+<li>停留在这个页面，等登录完成。第一次会比较久，原因见下文。</li>
+</ol>
+
+<section data-faq>
+<h2 id="first-time">首次登录 iCloud 为什么比较慢？</h2>
+<p>登录 iCloud 需要一个只有 Apple 自己的代码才能生成的签名。首次登录时，iAuth 会从 Apple 服务器下载所需的部分，约 55 MB，核对后保存在手机上。我们测试时用了约 30 秒，网速慢则需要更久。以后登录直接使用保存的文件，不会再次下载。</p>
+</section>
+<p>如果过了好几分钟还在转圈，请看<a href="/zh/troubleshooting/#stuck">登录一直转圈</a>。</p>
+
+<section data-faq>
+<h2 id="mac-in-list">账户里为什么多了一台 Mac？</h2>
+<p>iAuth 向 Apple 登录时把这台手机标识为 Mac，所以登录提醒和账户的设备列表里可能会出现一台运行 macOS 26.6 的 Mac。如果它是你在 iDroid 上登录时出现的，那就是这台手机。</p>
+</section>
+
+<h2 id="app-store">登录 App Store</h2>
+<p>第一次在 App Store 里打开账户页或下载 App 时，可能会再要一次密码。这是正常的，商店有自己单独的登录状态。接下来请看<a href="/zh/app-store/">从 App Store 下载 App</a>。</p>
+
+<h2 id="sign-out">退出登录</h2>
+<p>打开<b>设置</b>，点你的名字，滑到底部，点<b>退出登录</b>。如果按钮是灰色的，并提示 iPhone 必须连接到互联网，请<a href="/zh/troubleshooting/#sign-out">更新 iDroid</a>。</p>
+
+<h2 id="reset">换一个设备身份重新开始</h2>
+<p>如果一直登录失败，可以删除 iAuth 保存的数据，之后它会以一台新设备的身份向 Apple 登录。</p>
+<div class="note warn"><p>下次登录 iCloud 时，需要重新从 Apple 下载那 55 MB。为加密 App 导入的授权会保留。</p></div>
+<ol class="steps">
+<li>如果已经登录，请先退出登录。</li>
+<li>从 Sileo 安装一个终端，例如 NewTerm，然后运行：
+<pre><code>rm -f /var/jb/var/db/idroid-auth/*</code></pre>
+<p>提示 <code>fairplay</code> 是一个目录，属于正常情况。</p></li>
+<li>在 iDroid 设置里点<b>关闭所有实例</b>，重新打开 iDroid，再登录。</li>
+</ol>

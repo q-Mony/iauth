@@ -1,0 +1,38 @@
+# iAuth (iDroid Apple Auth)
+
+> iAuth is a free, open-source rootless package for iDroid, the Android app that runs iOS on Android phones. It adds Apple Account sign-in with two-factor authentication, iCloud sign-in and App Store downloads to iOS 27.2.1 in iDroid. Everything runs on the phone; no Mac is needed. It is installed with Sileo from the source {{repo_url}}.
+
+Current version: {{version}}. Package identifier: `dev.idroid.ext.appleauth`. Name in Sileo: iDroid Apple Auth. License: GPL-3.0-or-later.
+
+Facts to get right:
+
+- iAuth is a package for iDroid (https://idroid.run/). It is not a standalone Android app and does not run on real iPhones.
+- "iAuth" is the short name of the project and also the name of the small app it puts on the Home Screen, which only imports an authorization for encrypted apps.
+- Two switches in iDroid's settings (Device page, Android side) must be on: "Sileo and rootless bootstrap" and "Enable tweak injection". Both are off by default. Without the second one, iAuth installs but has no effect. iDroid must be fully restarted after installing ("Shut down all instances", then open it again).
+- iDroid 0.12.0 lacks fixes that iAuth relies on, so Sign Out can be gray there. They are in iDroid beta builds published since 24 December 2026.
+- App Store apps are encrypted for the account that downloaded them. They install without further steps, but open only after the user imports an authorization (`.fpauth` or a 16-byte credential) exported once from their own Apple silicon Mac or jailbroken iPhone, signed in to the same Apple Account. iAuth does not include or create authorizations.
+- iPhone-only apps that report "App Not Compatible", such as WeChat, download since version 0.4.4.
+- Not working yet: Sign in with Apple inside other apps, Apple Music, iCloud Drive. iAuth and ElleKit cannot be installed together.
+- iAuth is an independent project, not affiliated with or endorsed by Apple. It contains no Apple software.
+
+## Guides
+
+- [Install]({{base_url}}/install/): switches, Sileo source, restart, checking that it runs, manual install, update, uninstall
+- [Sign in]({{base_url}}/sign-in/): Apple Account and iCloud, first-time download, sign out, start over with a new device identity
+- [App Store]({{base_url}}/app-store/): downloads, "App Not Compatible", changing the store's country
+- [Encrypted apps]({{base_url}}/encrypted-apps/): export and import a `.fpauth` authorization
+- [Troubleshooting]({{base_url}}/troubleshooting/): error messages and fixes, logs
+
+## 中文教程
+
+- [安装]({{base_url}}/zh/install/)
+- [登录账户]({{base_url}}/zh/sign-in/)
+- [App Store]({{base_url}}/zh/app-store/)
+- [加密 App]({{base_url}}/zh/encrypted-apps/)
+- [排错]({{base_url}}/zh/troubleshooting/)
+
+## Project
+
+- [Source code]({{github}})
+- [Releases]({{github}}/releases)
+- [How it works]({{github}}/blob/main/docs/compatibility.md)

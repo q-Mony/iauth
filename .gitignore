@@ -9,3 +9,4 @@
 .DS_Store
 *.swp
 *.deb
+__pycache__/

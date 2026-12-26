@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- The picture shown when a page is shared. Not published. After a change, render it at
+     1200x630 to repo/assets/og-en.png and, with ?zh, to repo/assets/og-zh.png:
+     chrome --headless --window-size=1200,630 --screenshot=repo/assets/og-en.png site/og.html -->
+<html lang="en">
+<meta charset="utf-8">
+<style>
+  body { margin: 0; width: 1200px; height: 630px; box-sizing: border-box; padding: 72px 80px; overflow: hidden; color: #fff;
+    background: linear-gradient(#20a0fb, #005dbe); font-family: ui-rounded, "SF Pro Rounded", "Noto Sans", "PingFang SC", "Noto Sans SC", "WenQuanYi Zen Hei", sans-serif;
+    display: flex; flex-direction: column; }
+  img { width: 104px; height: 104px; border-radius: 24px; box-shadow: 0 0 0 3px rgba(255,255,255,.35); }
+  .name { display: flex; align-items: center; gap: 26px; font-size: 50px; font-weight: 700; }
+  h1 { margin: auto 0 28px; font-size: 74px; line-height: 1.14; letter-spacing: -.02em; max-width: 1000px; }
+  :lang(zh) h1 { letter-spacing: 0; line-height: 1.25; -webkit-text-stroke: 2px #fff; }
+  p { margin: 0; font-size: 34px; opacity: .92; }
+  b { font-family: "DejaVu Sans Mono", monospace; font-weight: 600; font-size: 31px; }
+</style>
+<div class="name"><img src="../repo/assets/icon.svg" alt="">iAuth</div>
+<h1></h1>
+<p><span></span> <b>https://iauth.cc/</b></p>
+<script>
+  const zh = location.search === "?zh";
+  document.documentElement.lang = zh ? "zh" : "en";
+  document.querySelector("h1").textContent = zh ? "让 iDroid 用上 Apple 账户、iCloud 和 App Store" : "Apple Account, iCloud and the App Store, on iDroid";
+  document.querySelector("span").textContent = zh ? "Sileo 软件源" : "Sileo source";
+</script>
+</html>

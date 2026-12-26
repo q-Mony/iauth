@@ -1,0 +1,73 @@
+title: iDroid 打开 App Store 加密 App 教程：导出并导入 .fpauth 授权
+description: 从自己的 Apple 芯片 Mac 或已越狱的 iPhone 导出 FairPlay 授权（.fpauth），导入 iAuth，然后在 iDroid 上打开从 App Store 下载的 App。
+heading: 打开加密的 App Store App
+nav: 加密 App
+lede: App Store 的 App 按 Apple 账户加密。从自己的 Mac 或已越狱的 iPhone 导出一次授权，导入 iAuth，iDroid 就能打开你下载的 App。
+updated: 2026-12-26
+---
+<section data-faq>
+<h2 id="what-is-fpauth">.fpauth 文件是什么？</h2>
+<p><code>.fpauth</code> 文件保存着 Apple 为你的账户发给这台 Mac 的 FairPlay 授权。有了它，iAuth 就能在手机上解密该账户下载的 App，之后不用再连接 Mac。iDroid 自己无法生成这个文件，iAuth 里也不附带。导入功能需要 iAuth 0.6.0 或更高版本。</p>
+</section>
+<div class="note warn"><p><b>请像保管密码一样保管它。</b>这个文件属于你的账户。不要发给别人，不要上传到公开的地方，也不要导入网上找来的文件：它只对导出时所用账户下载的 App 有效。</p></div>
+
+<h2 id="need">需要准备什么</h2>
+<p>以下设备任选其一，并且登录的必须是 iDroid 的 App Store 所用的<strong>同一个 Apple 账户</strong>：</p>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th scope="col">设备</th><th scope="col">工具</th><th scope="col">得到的文件</th></tr></thead>
+<tbody>
+<tr><th scope="row"><a href="#mac">Apple 芯片的 Mac（M1 或更新）</a></th><td>ipatool-rs 或 ipadownload-fpauth</td><td><code>authorization.fpauth</code></td></tr>
+<tr><th scope="row"><a href="#iphone">已越狱的 iPhone 和一台电脑</a></th><td>ipadecrypt</td><td>正好 16 字节的密钥文件</td></tr>
+</tbody>
+</table>
+</div>
+<p>这些工具都是独立的开源项目。两种设备都没有时，仍可下载和安装 App，只是加密的打不开。</p>
+
+<h2 id="mac">从 Apple 芯片的 Mac 导出</h2>
+<ol class="steps">
+<li>在 <b>Mac App Store</b> 中登录 iDroid 上使用的账户。</li>
+<li>在里面至少安装一个 iPhone 或 iPad App：搜索后切换到<b>iPhone 与 iPad App</b> 标签页即可找到。这样 macOS 才会生成授权。</li>
+<li>下载 <a href="https://github.com/everettjf/ipatool-rs/releases">ipatool-rs</a> 的桌面版，打开 <b>Decrypt IPA → Export authorization</b>。如果 macOS 保护了这些数据，请批准它提示安装的辅助程序。</li>
+<li>在同一页打开 <b>Advanced options → Show authorization file</b>，即可找到导出的文件。</li>
+</ol>
+<h3 id="cli">也可以用命令行</h3>
+<p>安卓应用 <a href="https://github.com/WindySha/iOSStore">iOS Store</a> 里带有一个 Mac 小工具 <code>ipadownload-fpauth</code>。在该应用中打开 <b>Me → FairPlay decryption authorization → Authorization guide</b>，让它释放出工具。打开手机的 USB 调试并连接 Mac，然后在 Mac 上运行：</p>
+<pre><code>adb pull /sdcard/Android/data/com.wind.iosstore/files/fpauth/ipadownload-fpauth
+chmod +x ./ipadownload-fpauth
+sudo ./ipadownload-fpauth -f -o ./authorization.fpauth</code></pre>
+<p>授权保存在受保护的系统目录里，所以 <code>sudo</code> 会要求输入 Mac 的登录密码。想检查结果，可以运行 <code>./ipadownload-fpauth --verify ./authorization.fpauth</code>。</p>
+
+<h2 id="iphone">从已越狱的 iPhone 导出</h2>
+<ol class="steps">
+<li>在 iPhone 上，从 Sileo 安装 <b>OpenSSH</b>，并用同一账户至少安装一个 App Store App。</li>
+<li>在电脑上安装 <a href="https://github.com/londek/ipadecrypt">ipadecrypt</a>，运行初始设置。它会连接 iPhone 一次：
+<pre><code>ipadecrypt bootstrap</code></pre></li>
+<li>从 <code>~/.ipadecrypt/credentials/</code> 中取出 <code>.bin</code> 文件，大小正好是 16 字节。</li>
+</ol>
+
+<h2 id="transfer">把文件传到 iDroid</h2>
+<ol class="steps">
+<li>把文件从电脑复制到安卓手机，最好用 USB 数据线。</li>
+<li>在安卓的文件管理器中分享它，选择<b>发送到 iOS</b>。第一次传文件之前，请先在 iOS 里打开一次“文件”App。</li>
+<li>文件会出现在<b>文件 → 我的 iPhone → From Android</b>。放在那里就行，iAuth 能自动找到。</li>
+</ol>
+
+<h2 id="import">在 iAuth 中导入</h2>
+<ol class="steps">
+<li>打开主屏幕上的 <b>iAuth</b>，点<b>选择授权文件…</b></li>
+<li>在<b>已发现的授权文件</b>下点你的文件。没有列出时，可以在“浏览本地目录”里找，或者点<b>手动输入文件路径…</b></li>
+<li>顶部卡片显示<b>授权已导入</b>，就完成了。</li>
+<li>删除留在“文件”App 和安卓里的副本。</li>
+</ol>
+
+<h2 id="reinstall">重新安装 App</h2>
+<p>之前打不开的 App，请先删除，再从 App Store 重新下载。iAuth 是在安装过程中解密的，导入授权之前装好的 App 仍是加密的。较大的 App 安装时间会长一些，也需要更多剩余空间。</p>
+
+<section data-faq>
+<h2 id="still-closed">导入了授权，App 还是打不开？</h2>
+<p>请依次检查：iAuth 显示“授权已导入”；App 是在导入之后重新下载的；iDroid 的 App Store 与导出授权的 Mac 或 iPhone 用的是同一个 Apple 账户。如果都没问题，可能是这个 App 本身还不能在 iDroid 上运行。</p>
+</section>
+
+<h2 id="remove">清除授权</h2>
+<p>在 iAuth 中点<b>清除授权</b>，会删除保存的授权文件和临时的解密副本。已经装好的 App 不受影响。</p>

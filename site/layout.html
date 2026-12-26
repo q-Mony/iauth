@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<link rel="canonical" href="{{canonical}}">
+{{alternates}}
+<meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large">
+<meta name="theme-color" content="#f3f7fc" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a1119" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="{{og_type}}">
+<meta property="og:site_name" content="iAuth">
+<meta property="og:url" content="{{canonical}}">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:locale" content="{{og_locale}}">
+{{og_locale_alternate}}
+<meta property="og:image" content="{{og_image}}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="{{og_image_alt}}">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="stylesheet" href="{{css}}">
+<script src="{{js}}" defer></script>
+{{json_ld}}
+</head>
+<body>
+<a class="skip" href="#main">{{t_skip}}</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="{{home}}"><img src="/assets/icon.svg" width="30" height="30" alt="">iAuth</a>
+    <nav class="menu" aria-label="{{t_guides}}">{{nav}}</nav>
+    {{lang_links}}
+  </div>
+</header>
+<main id="main">
+{{content}}</main>
+<footer class="bottom">
+  <div class="wrap">
+    <p class="links">
+      <a href="{{github}}">{{t_source_code}}</a>
+      <a href="{{github}}/releases">{{t_releases}}</a>
+      <a href="{{github}}/issues">{{t_report}}</a>
+      <a href="{{github}}/blob/main/LICENSE">{{t_license}}</a>
+      <a href="https://idroid.run/">{{t_get_idroid}}</a>
+    </p>
+    <p>{{t_disclaimer}}</p>
+  </div>
+</footer>
+<div class="suggest" hidden data-text="{{t_suggest_text}}" data-link="{{t_suggest_link}}" data-close="{{t_suggest_close}}"></div>
+<div class="sr" role="status" aria-live="polite" id="live" data-copied="{{t_copied}}" data-copy="{{t_copy}}" data-failed="{{t_copy_failed}}"></div>
+</body>
+</html>

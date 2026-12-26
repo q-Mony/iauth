@@ -4,8 +4,8 @@
 
 Parses .deb packages directly in pure Python (no dpkg-scanpackages required),
 generates Packages / Packages.gz / Packages.bz2 / Packages.xz / Release,
-copies static assets (index.html, depiction/, CydiaIcon.png), and refreshes
-depiction version metadata.
+copies static assets (assets/, depiction/, CydiaIcon.png), refreshes depiction
+version metadata, and with --site-dir renders the website's pages (build_site.py).
 """
 
 from __future__ import annotations
@@ -26,8 +26,12 @@ import tarfile
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from build_site import render_site
+
 
 AR_MAGIC = b"!<arch>\n"
+# The package the website is about.
+SITE_PACKAGE = "dev.idroid.ext.appleauth"
 
 
 def parse_ar_members(data: bytes) -> Dict[str, bytes]:
@@ -255,7 +259,12 @@ def main() -> int:
         "--static-dir",
         type=Path,
         default=Path(__file__).resolve().parent.parent / "repo",
-        help="Static assets directory (index.html, depiction/, CydiaIcon.png)",
+        help="Static assets directory (assets/, depiction/, CydiaIcon.png)",
+    )
+    parser.add_argument(
+        "--site-dir",
+        type=Path,
+        help="Website sources to render into the output (site/); omit to skip the pages",
     )
     parser.add_argument(
         "--base-url",
@@ -276,12 +285,16 @@ def main() -> int:
         parser.error("--out-dir must not equal or contain --debs-dir")
     if contains_path(out_dir, args.static_dir) or contains_path(args.static_dir, out_dir):
         parser.error("--out-dir and --static-dir must not overlap")
+    if args.site_dir and (
+        contains_path(out_dir, args.site_dir) or contains_path(args.site_dir, out_dir)
+    ):
+        parser.error("--out-dir and --site-dir must not overlap")
     if out_dir.exists():
         shutil.rmtree(out_dir)
     debs_out = out_dir / "debs"
     debs_out.mkdir(parents=True, exist_ok=True)
 
-    # Copy static assets (index.html, depiction/, CydiaIcon.png, etc.)
+    # Copy static assets (assets/, depiction/, CydiaIcon.png, etc.)
     if args.static_dir and args.static_dir.is_dir():
         for item in args.static_dir.iterdir():
             dst = out_dir / item.name
@@ -304,6 +317,7 @@ def main() -> int:
     deb_files = sorted(args.debs_dir.glob("*.deb")) if args.debs_dir.is_dir() else []
     stanzas: List[Tuple[str, str, str]] = []
     latest_by_pkg: Dict[str, str] = {}
+    latest_deb: Dict[str, Path] = {}
 
     for deb in deb_files:
         dst = debs_out / deb.name
@@ -320,6 +334,7 @@ def main() -> int:
             latest_by_pkg[pkg]
         ):
             latest_by_pkg[pkg] = ver
+            latest_deb[pkg] = dst
 
     stanzas.sort(key=lambda x: (x[0], version_sort_key(x[1])))
     packages_bytes = "\n".join(s[2] for s in stanzas).encode("utf-8")
@@ -351,6 +366,19 @@ def main() -> int:
     updated_date = now_utc.strftime("%Y-%m-%d")
     for pkg, ver in latest_by_pkg.items():
         update_depiction_metadata(depiction_dir / f"{pkg}.json", ver, updated_date)
+
+    if args.site_dir:
+        package = None
+        if SITE_PACKAGE in latest_deb:
+            deb = latest_deb[SITE_PACKAGE]
+            package = {
+                "version": latest_by_pkg[SITE_PACKAGE],
+                "filename": f"debs/{deb.name}",
+                "size": str(deb.stat().st_size),
+                "sha256": hashlib.sha256(deb.read_bytes()).hexdigest(),
+            }
+        pages = render_site(args.site_dir, out_dir, args.base_url, package)
+        print(f"Rendered {len(pages)} website page(s)")
 
     print(
         f"Generated Sileo repo in {out_dir} with {len(stanzas)} package(s): "

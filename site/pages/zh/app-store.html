@@ -1,0 +1,49 @@
+title: 在 iDroid 上使用 App Store：下载 App，解决“App 不兼容”
+description: 用 iAuth 在 iDroid 上从 App Store 下载 App，了解有些 App 为什么装上却打不开，解决 App Not Compatible（不兼容）提示，以及切换商店的国家或地区。
+heading: 在 iDroid 上从 App Store 下载 App
+nav: App Store
+lede: 搜索，点“获取”，输入密码。安装马上就能用；但大多数 App 要打开，还需要导入一次自己账户的授权。
+updated: 2026-12-26
+---
+<h2 id="download">下载 App</h2>
+<ol class="steps">
+<li>在 iDroid 主屏幕上打开 <b>App Store</b>。</li>
+<li>找到 App，点<b>获取</b>；以前下载过的点云朵按钮。</li>
+<li>按提示输入 Apple 账户密码。即使已经在“设置”里登录，商店也可能再问一次。</li>
+<li>等待下载完成，App 会出现在主屏幕上。</li>
+</ol>
+
+<section data-faq>
+<h2 id="does-not-open">App 装上了，为什么打不开？</h2>
+<p>App Store 的 App 用 Apple 的 FairPlay 加密，只对下载它的账户有效。真 iPhone 靠专用硬件解密，iDroid 没有这种硬件。想打开它们，请<a href="/zh/encrypted-apps/">导入自己账户的授权</a>，然后重新安装 App。没有加密的 App 可以直接打开。</p>
+</section>
+
+<section data-faq>
+<h2 id="not-compatible">提示“App Not Compatible”（App 不兼容）怎么办？</h2>
+<p>把 iAuth 更新到 0.4.4 或更高版本。App Store 会把这台手机当作 Mac，而有些开发者没有向 Mac 提供自己的 iPhone App，例如微信。从 0.4.4 起，iAuth 遇到这种拒绝时，会改用 Apple Configurator（Apple 的 iPhone 管理工具）使用的渠道获取 iPhone 版本。</p>
+<p>这个渠道有单独的登录状态，在 App Store 里输入密码时建立。如果更新后仍有这个提示，请在 App Store 中退出登录，重新登录后再下载。</p>
+</section>
+<h3 id="configurator">仍然提示不兼容：检查 Configurator 登录状态</h3>
+<p>在 iDroid 的 Safari 中打开 <code>http://127.0.0.1:6969/v1/configurator/status</code>。如果 <code>authenticated</code> 是 <code>false</code>，可能是 Apple 要求为这个渠道输入验证码。可以在终端里完成：</p>
+<ol class="steps">
+<li>从 Sileo 安装终端（例如 NewTerm）和 <code>curl</code>，然后运行：
+<pre><code>curl --data @- -H 'Content-Type: application/json' http://127.0.0.1:6969/v1/configurator/auth</code></pre></li>
+<li>把下面这行换成自己的账户信息后输入，按回车，再按 Control-D。这样输入，密码不会留在终端的历史记录里。
+<pre><code>{"email":"you@example.com","password":"你的密码"}</code></pre></li>
+<li>如果返回结果中 <code>needs_2fa</code> 是 <code>true</code>，请再运行一次命令，并加上收到的验证码：
+<pre><code>{"email":"you@example.com","password":"你的密码","code":"123456"}</code></pre></li>
+</ol>
+<p>iAuth 会把密码发给 Apple，只保存 Apple 返回的登录状态。</p>
+
+<section data-faq>
+<h2 id="change-country">怎样切换 App Store 的国家或地区？</h2>
+<p>登录后，商店跟随 Apple 账户所在的国家或地区。未登录时，iAuth 默认显示中国大陆的商店。想换成别的，请把代码写入 <code>/var/jb/var/db/idroid-auth/storefront.txt</code>，再重新打开 App Store。美国的代码是 <code>143441-1,29</code>。</p>
+</section>
+<pre><code>echo '143441-1,29' > /var/jb/var/db/idroid-auth/storefront.txt</code></pre>
+
+<h2 id="limits">目前还不行的</h2>
+<ul>
+<li>在其他 App 里<b>通过 Apple 登录</b>：已经登录了，App 仍提示到“设置”中登录。请先用手机号或邮箱登录。<a href="{{github}}/issues/4">Issue #4</a></li>
+<li><b>Apple Music</b> 一直加载。<a href="{{github}}/issues/9">Issue #9</a></li>
+<li>提示 <b>“This application requires macOS 15.2 or later”</b> 的 App。<a href="/zh/troubleshooting/#macos-version">目前了解的情况</a></li>
+</ul>

@@ -1,0 +1,88 @@
+title: Open encrypted App Store apps on iDroid: import a .fpauth file
+description: Export a FairPlay authorization (.fpauth) from your own Apple silicon Mac or jailbroken iPhone, import it in the iAuth app and open your App Store apps on iDroid.
+heading: Open encrypted App Store apps
+nav: Encrypted apps
+lede: App Store apps are encrypted for your Apple Account. Export an authorization once from your own Mac or jailbroken iPhone, import it in the iAuth app, and iDroid can open the apps you download.
+updated: 2026-12-26
+---
+<section data-faq>
+<h2 id="what-is-fpauth">What is a .fpauth file?</h2>
+<p>A <code>.fpauth</code> file holds the FairPlay authorization that Apple gave your Mac for your Apple Account. With it, iAuth decrypts the apps that account downloads, on the phone and without a connection to the Mac. iDroid cannot create one by itself, and iAuth does not include one. Importing it needs iAuth 0.6.0 or later.</p>
+</section>
+<div class="note warn"><p><b>Treat the file like a password.</b> It belongs to your account. Don't send it to anyone, upload it to a public place or import one you found online: it only fits apps downloaded with the account it came from.</p></div>
+
+<h2 id="need">What you need</h2>
+<p>One of these, signed in to the <strong>same Apple Account</strong> you use for the App Store on iDroid:</p>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th scope="col">Your device</th><th scope="col">Tool</th><th scope="col">What you get</th></tr></thead>
+<tbody>
+<tr><th scope="row"><a href="#mac">Mac with Apple silicon (M1 or later)</a></th><td>ipatool-rs or ipadownload-fpauth</td><td><code>authorization.fpauth</code></td></tr>
+<tr><th scope="row"><a href="#iphone">Jailbroken iPhone and a computer</a></th><td>ipadecrypt</td><td>A credential file of exactly 16 bytes</td></tr>
+</tbody>
+</table>
+</div>
+<p>These tools are separate open-source projects. Without either device you can still download and install apps, but encrypted ones won't open.</p>
+
+<h2 id="mac">Export from an Apple silicon Mac</h2>
+<ol class="steps">
+<li>In the <b>Mac App Store</b>, sign in with the account you use on iDroid.</li>
+<li>Install at least one iPhone or iPad app there. In the search results, choose the <b>iPhone &amp; iPad Apps</b> tab. This makes macOS create the authorization.</li>
+<li>Download the desktop app of <a href="https://github.com/everettjf/ipatool-rs/releases">ipatool-rs</a> and open <b>Decrypt IPA → Export authorization</b>. If macOS protects the data, approve the helper it offers.</li>
+<li>To find the file, open <b>Advanced options → Show authorization file</b> on the same page.</li>
+</ol>
+<h3 id="cli">On the command line instead</h3>
+<p>The Android app <a href="https://github.com/WindySha/iOSStore">iOS Store</a> contains a small Mac tool, <code>ipadownload-fpauth</code>. In that app, open <b>Me → FairPlay decryption authorization → Authorization guide</b> so that it unpacks the tool. Connect the phone with USB debugging on, then run on the Mac:</p>
+<pre><code>adb pull /sdcard/Android/data/com.wind.iosstore/files/fpauth/ipadownload-fpauth
+chmod +x ./ipadownload-fpauth
+sudo ./ipadownload-fpauth -f -o ./authorization.fpauth</code></pre>
+<p><code>sudo</code> asks for your Mac's login password, because the authorization is in a protected system folder. To check the result, run <code>./ipadownload-fpauth --verify ./authorization.fpauth</code>.</p>
+
+<h2 id="iphone">Export from a jailbroken iPhone</h2>
+<ol class="steps">
+<li>On the iPhone, install <b>OpenSSH</b> from Sileo and at least one App Store app from the same account.</li>
+<li>On your computer, install <a href="https://github.com/londek/ipadecrypt">ipadecrypt</a> and run its setup, which connects to the iPhone once:
+<pre><code>ipadecrypt bootstrap</code></pre></li>
+<li>Take the <code>.bin</code> file from <code>~/.ipadecrypt/credentials/</code>. It is exactly 16 bytes.</li>
+</ol>
+
+<h2 id="transfer">Copy the file to iDroid</h2>
+<ol class="steps">
+<li>Copy the file from the computer to your Android phone, preferably with a USB cable.</li>
+<li>In Android's file manager, share it and choose <b>Send to iOS</b>. Open the Files app in iOS once before the first transfer.</li>
+<li>It arrives in <b>Files → On My iPhone → From Android</b>. Leave it there; iAuth finds it.</li>
+</ol>
+
+<h2 id="import">Import it in the iAuth app</h2>
+<ol class="steps">
+<li>Open <b>iAuth</b> on the Home Screen and tap <b lang="zh-Hans">选择授权文件…</b> (choose authorization file).</li>
+<li>Your file is listed under <b lang="zh-Hans">已发现的授权文件</b> (authorization files found). Tap it.</li>
+<li>The card at the top now says <b lang="zh-Hans">授权已导入</b> (authorization imported).</li>
+<li>Delete the copies you left in Files and on Android.</li>
+</ol>
+<p>The app's interface is in Chinese. These are the labels you need:</p>
+<div class="scroll">
+<table>
+<thead><tr><th scope="col">In the app</th><th scope="col">Meaning</th></tr></thead>
+<tbody>
+<tr><td lang="zh-Hans">选择授权文件…</td><td>Choose authorization file</td></tr>
+<tr><td lang="zh-Hans">刷新状态</td><td>Refresh status</td></tr>
+<tr><td lang="zh-Hans">清除授权</td><td>Erase authorization</td></tr>
+<tr><td lang="zh-Hans">手动输入文件路径…</td><td>Enter a file path by hand</td></tr>
+<tr><td lang="zh-Hans">尚未导入授权</td><td>No authorization imported yet</td></tr>
+<tr><td lang="zh-Hans">授权已导入</td><td>Authorization imported</td></tr>
+<tr><td lang="zh-Hans">无法连接 idroid-fairplayd</td><td>Service not running: restart iDroid</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="reinstall">Install your apps again</h2>
+<p>Delete any app that did not open and download it again from the App Store. iAuth decrypts apps while they are being installed, so an app installed before the import stays encrypted. Large apps need a little longer to install and some extra free space.</p>
+
+<section data-faq>
+<h2 id="still-closed">Why does an app still not open after importing?</h2>
+<p>Check these in order: the iAuth app says <span lang="zh-Hans">授权已导入</span> (authorization imported); you downloaded the app again after the import; and the App Store on iDroid uses the same Apple Account as the Mac or iPhone the file came from. If all three are true, the app itself may not run on iDroid yet.</p>
+</section>
+
+<h2 id="remove">Remove the authorization</h2>
+<p>Tap <b lang="zh-Hans">清除授权</b> (erase authorization) in the iAuth app. This deletes the saved file and temporary decrypted copies. Apps you already installed stay.</p>

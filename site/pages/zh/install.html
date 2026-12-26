@@ -1,0 +1,69 @@
+title: iDroid 安装 iAuth 教程：打开 Sileo 和插件注入、添加软件源
+description: 分步说明如何在 iDroid 中打开 Sileo 和插件注入，添加 https://iauth.cc/ 软件源，安装 iDroid Apple Auth，并确认它已经生效。
+heading: 在 iDroid 上安装 iAuth
+nav: 安装
+lede: 在 iDroid 中打开两个开关，把 <code>{{repo_url}}</code> 添加到 Sileo，安装 <strong>iDroid Apple Auth</strong>，最后完全重启 iDroid。
+updated: 2026-12-26
+---
+<h2 id="before">开始之前</h2>
+<ul>
+<li><strong>iDroid 中的 iPhone 系统</strong>，版本为 iOS 27.2.1。iPadOS、macOS 等其他系统没有 Sileo。还没装 iDroid 的话，请先看它的<a href="https://idroid.run/zh/docs/install/">安装教程</a>。</li>
+<li><strong>比 0.12.0 更新的 iDroid。</strong>0.12.0 缺少 iAuth 依赖的三项修复，可能无法退出登录。下一个正式版发布前，可以在 iDroid 设置的<b>关于与更新</b>里打开<b>接收测试版</b>，再点<b>检查更新</b>。测试版发布前没有经过测试，而且不卸载就不能退回旧版本。</li>
+<li><strong>没有安装 ElleKit。</strong>iAuth 和 ElleKit 含有同一个文件，目前只能二选一。<a href="/zh/troubleshooting/#ellekit">详细说明</a></li>
+</ul>
+
+<h2 id="switches">打开 Sileo 和插件注入</h2>
+<p>两个开关都在安卓这边的 iDroid 设置里，不在 iOS 的“设置”里。</p>
+<ol class="steps">
+<li>回到安卓桌面，长按 iDroid 图标，选择<b>设置</b>，进入<b>设备</b>。</li>
+<li>打开<b>Sileo 与 rootless 环境</b>，点<b>启用</b>确认。iDroid 会下载约 23 MB。</li>
+<li>下方会出现<b>启用插件注入</b>，打开它，点<b>启用注入</b>确认。</li>
+<li>回到设置首页，点<b>关闭所有实例</b>，再重新打开 iDroid。主屏幕上会出现 Sileo。</li>
+</ol>
+<figure class="mock">
+<div class="screen" role="img" aria-label="示意图：iDroid 设置的“设备”页，“Sileo 与 rootless 环境”和“启用插件注入”两个开关都已打开">
+<p class="bar"><b>设备</b>iDroid 设置</p>
+<div class="row"><span><b>Sileo 与 rootless 环境</b>下载并安装 Procursus 命令行工具、dpkg/apt 与 Sileo</span><i></i></div>
+<div class="row"><span><b>启用插件注入</b>下次启动时加载已安装的插件</span><i></i></div>
+</div>
+<figcaption>两个都要打开。不开插件注入，iAuth 装得上，但 iOS 不会加载它。</figcaption>
+</figure>
+
+<h2 id="source">添加软件源并安装</h2>
+<ol class="steps">
+<li>在 iDroid 的 Safari 中打开本站，点下面的<b>添加到 Sileo</b>。也可以打开 Sileo，进入<b>软件源</b>，点<b>+</b>，填入地址：
+<pre><code>{{repo_url}}</code></pre></li>
+<li>在 Sileo 中搜索 <b>iDroid Apple Auth</b>。</li>
+<li>点<b>获取</b>，再点<b>确认</b>。</li>
+</ol>
+<div class="actions"><a class="btn main" href="sileo://source/{{repo_url}}">添加到 Sileo</a></div>
+
+<h2 id="restart">完全重启 iDroid</h2>
+<p>在 iDroid 设置里点<b>关闭所有实例</b>，再重新打开 iDroid。只回到主屏幕或只注销桌面都不够：哪些系统服务要加载 iAuth，是 iDroid 启动时决定的。</p>
+
+<h2 id="check">确认已经生效</h2>
+<ul>
+<li>主屏幕上多了一个名为 <b>iAuth</b> 的 App。打开后，顶部卡片显示<b>尚未导入授权</b>，说明后台服务运行正常。如果显示<b>无法连接 idroid-fairplayd</b>，请再重启一次 iDroid。</li>
+<li>在 iDroid 的 Safari 中打开 <code>http://127.0.0.1:6969/health</code>，看到以 <code>{</code> 开头的一段文字，说明登录服务正在运行。其中有虚拟设备的标识信息，请不要公开发布。</li>
+</ul>
+<p>下一步：<a href="/zh/sign-in/">登录 Apple 账户</a>。</p>
+
+<h2 id="manual">手动安装 .deb 文件</h2>
+<p>Sileo 加载不出软件源时可以这样装，但以后不会收到更新提醒。</p>
+<ol class="steps">
+<li>在 iDroid 的 Safari 中下载 <a href="{{deb_url}}">iDroid Apple Auth {{version}}</a>（{{deb_size}}）。</li>
+<li>在“文件”App 中找到它，点分享，选择 <b>Sileo</b>，然后在 Sileo 中安装。</li>
+<li><a href="#restart">完全重启 iDroid。</a></li>
+</ol>
+<p>在终端里运行 <code>dpkg -i</code> 需要 root 权限，否则会提示 <code>requested operation requires superuser privilege</code>，这时请改用 Sileo 安装。</p>
+<p>文件的 SHA-256：<code>{{deb_sha256}}</code></p>
+
+<h2 id="update">更新</h2>
+<p>在 Sileo 中刷新软件源，安装新版的 iDroid Apple Auth，然后完全重启 iDroid。登录状态和已导入的授权都会保留。</p>
+
+<h2 id="uninstall">卸载</h2>
+<ol class="steps">
+<li>先在 iOS 的<b>设置</b>里退出登录。退出登录要靠 iAuth 才能完成，所以要在卸载之前做。</li>
+<li>如果导入过授权，打开 <b>iAuth</b> App，点<b>清除授权</b>。</li>
+<li>在 Sileo 中移除 <b>iDroid Apple Auth</b>，然后重启 iDroid。</li>
+</ol>

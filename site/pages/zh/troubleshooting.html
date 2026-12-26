@@ -1,0 +1,80 @@
+title: iAuth 排错：ICLOUD_UNSUPPORTED_DEVICE、登录转圈、App 不兼容
+description: iDroid 上使用 iAuth 的常见问题：装了没反应、ICLOUD_UNSUPPORTED_DEVICE、登录一直转圈、退出登录是灰色的、App 不兼容、与 ElleKit 冲突、Sileo 刷不出源。
+heading: iAuth 常见问题
+nav: 排错
+lede: 按你看到的提示或现象查找。动手之前，先<a href="/zh/install/#update">更新 iAuth</a>，确认插件注入已打开，并完全重启 iDroid，多数问题这样就能解决。
+updated: 2026-12-26
+---
+<section data-faq>
+<h2 id="no-effect">装了 iAuth 却没有任何变化</h2>
+<p>说明 iOS 没有加载它。在安卓这边的 iDroid 设置里进入<b>设备</b>，确认<b>Sileo 与 rootless 环境</b>和<b>启用插件注入</b>都已打开，然后点<b>关闭所有实例</b>，重新打开 iDroid。如果 iDroid 刚提示过安全模式，那次启动会停用插件，请再重启一次。</p>
+</section>
+
+<section data-faq>
+<h2 id="unsupported-device">提示 ICLOUD_UNSUPPORTED_DEVICE</h2>
+<p>密码和验证码已经通过，但 iCloud 拒绝了这台虚拟设备。原因还没有完全查明。请先更新 iAuth 并重启 iDroid，然后<a href="/zh/sign-in/#reset">换一个设备身份重新开始</a>：有用户这样解决了，也有用户反馈无效。另有用户反映，已经在真 iPhone 上使用的 Apple 账户比新账户更容易成功。如果仍然出现，请把日志补充到 <a href="{{github}}/issues/1">issue #1</a>。</p>
+</section>
+
+<section data-faq>
+<h2 id="stuck">登录一直转圈</h2>
+<p>首次登录 iCloud 请多等几分钟，iAuth 正在从 Apple 下载约 55 MB。如果还在转圈，先确认 iDroid 里的 Safari 能打开网页，再重启 iDroid 重试。请使用 iAuth 0.4.5 或更高版本：Apple 持续拒绝时，它会报错结束，而不是一直重试。都不行的话，<a href="/zh/sign-in/#reset">换一个设备身份重新开始</a>。</p>
+</section>
+
+<section data-faq>
+<h2 id="sign-out">“退出登录”是灰色的，提示必须连接到互联网</h2>
+<p>把 iDroid 更新到比 0.12.0 更新的版本。在 0.12.0 中，iOS 不知道手机已经联网，所以不允许退出登录。修复（<a href="https://github.com/tiann/iDroid/pull/4766">iDroid #4766</a>）包含在 2026 年 12 月 24 日之后发布的测试版中。在 iDroid 设置里进入<b>关于与更新</b>，打开<b>接收测试版</b>，再点<b>检查更新</b>。</p>
+</section>
+
+<section data-faq>
+<h2 id="password-nothing">在 App Store 输入密码后没有反应</h2>
+<p>和“退出登录”变灰一样，请把 iAuth 和 iDroid 都更新到最新；这两个问题是在 iDroid 0.12.0 上一起被反馈的。更新后在 App Store 中退出登录，重新登录再试。如果问题还在，请把日志补充到 <a href="{{github}}/issues/9">issue #9</a>。</p>
+</section>
+
+<section data-faq>
+<h2 id="not-compatible">提示“App Not Compatible”或“与你的 Mac 不兼容”</h2>
+<p>把 iAuth 更新到 0.4.4 或更高版本，它会换一种方式获取只支持 iPhone 的 App。如果提示还在，请<a href="/zh/app-store/#configurator">检查 Configurator 登录状态</a>。</p>
+</section>
+
+<section data-faq>
+<h2 id="macos-version">提示“This application requires macOS 15.2 or later”</h2>
+<p>目前没有确认有效的解决办法。App Store 会把这台手机当作 Mac，而有些 App 要求的 macOS 版本比 iAuth 向商店报告的更新。请把 App 的名字补充到 <a href="{{github}}/issues/3">issue #3</a>。</p>
+</section>
+
+<section data-faq>
+<h2 id="app-closes">App Store 的 App 装上了却打不开</h2>
+<p>因为它是加密的。请<a href="/zh/encrypted-apps/">导入自己账户的授权</a>，然后删除这个 App，重新下载。</p>
+</section>
+
+<section data-faq>
+<h2 id="sign-in-with-apple">已经登录了，App 仍提示“需要在‘设置’中登录 Apple 账户”</h2>
+<p>在其他 App 里通过 Apple 登录，目前还不支持。请先用手机号或邮箱登录该 App。进展见 <a href="{{github}}/issues/4">issue #4</a>。</p>
+</section>
+
+<section data-faq>
+<h2 id="ellekit">和 ElleKit 冲突，无法安装</h2>
+<p>两个软件包都含有 <code>/var/jb/usr/lib/TweakInject.dylib</code> 这个文件，所以包管理器会拒绝安装第二个。目前只能二选一：想用 iAuth，就要移除 ElleKit 和依赖它的插件。进展见 <a href="{{github}}/issues/11">issue #11</a>。</p>
+</section>
+
+<section data-faq>
+<h2 id="sileo-source">Sileo 刷不出软件源，或者找不到软件包</h2>
+<p>确认地址是 <code>{{repo_url}}</code>，以 https 开头，然后在“软件源”页下拉刷新。还是找不到的话，重启 iDroid 再试，或者<a href="/zh/install/#manual">手动安装 .deb 文件</a>。也有其他用户遇到过，见 <a href="{{github}}/issues/7">issue #7</a>。</p>
+</section>
+
+<section data-faq>
+<h2 id="superuser">dpkg 提示“requested operation requires superuser privilege”</h2>
+<p>运行 <code>dpkg</code> 时没有 root 权限。请改用 Sileo 打开 <code>.deb</code> 文件，Sileo 有权限安装软件包。</p>
+</section>
+
+<h2 id="logs">导出日志并反馈问题</h2>
+<p>请在出问题后立刻导出，不要先重新打开 iDroid：每次启动都会覆盖大部分日志。</p>
+<ol class="steps">
+<li>在 iDroid 设置里进入<b>反馈与诊断</b>，点<b>分享日志</b>。<a href="https://idroid.run/zh/docs/logs/">日志里有什么</a></li>
+<li>方便的话，再附上 iOS 里 iAuth 自己的日志。其中没有邮箱、密码或令牌：
+<ul>
+<li><code>/var/jb/tmp/anisetted.log</code>：Apple 账户和 App Store 登录</li>
+<li><code>/var/jb/tmp/nacd.log</code>：iCloud 登录</li>
+<li><code>/var/jb/tmp/fairplayd.log</code>：加密 App</li>
+<li><code>/var/jb/tmp/auth-compat.log</code>：iAuth 在 iOS 内部做的改动</li>
+</ul></li>
+<li>先<a href="{{github}}/issues">搜索已有的反馈</a>，有相同的就在下面补充，没有再新建。请写明手机型号、iDroid 版本、iAuth 版本和操作步骤。反馈内容是公开的，发截图前请检查有没有个人信息。</li>
+</ol>

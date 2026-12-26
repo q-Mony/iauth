@@ -74,7 +74,7 @@ Building `.deb` packages, publishing GitHub Releases, and updating the Sileo APT
   2. Verifies the tag matches `Version:` in `DEBIAN/control`, caches compiled `deps/` + `build/deps/`, runs `./build.sh`, checks `arm64` (`idroid-nacd`, `idroid-fairplayd`) vs `arm64e` (`idroid-anisetted`, `TweakInject.dylib`, `AuthCompat.dylib`, `idroid-auth-selftest`, `AppleAuthImporter.app`) architectures, and creates/updates the GitHub Release with the `.deb` asset.
   3. Automatically invokes `.github/workflows/sileo-repo.yml` to republish the Sileo repository to GitHub Pages.
 - **`.github/workflows/sileo-repo.yml`** (`ubuntu-latest`):
-  - Downloads all `.deb` release assets, runs `scripts/build_sileo_repo.py` to generate `Packages`, `Packages.{gz,bz2,xz}`, `Release`, `index.html`, and Sileo Native Depictions (`repo/depiction/*.json`), and deploys to `https://iauth.cc/`.
+  - Downloads all `.deb` release assets, runs `scripts/build_sileo_repo.py` to generate `Packages`, `Packages.{gz,bz2,xz}`, `Release`, and Sileo Native Depictions (`repo/depiction/*.json`), renders the website from `site/`, and deploys to `https://iauth.cc/`.
 
 Typical release flow:
 1. Bump `Version:` in `DEBIAN/control`, commit, and push to `main`.
@@ -86,5 +86,17 @@ To test Sileo repository generation locally against built packages:
 python3 scripts/build_sileo_repo.py \
   --debs-dir out \
   --out-dir out/sileo-repo \
-  --static-dir repo
+  --static-dir repo \
+  --site-dir site
+python3 -m http.server -d out/sileo-repo   # then open http://localhost:8000/
+python3 -m unittest discover -s tests      # links, anchors, translations, structured data
 ```
+
+### Website (`site/`)
+
+`scripts/build_site.py` (standard library only) turns `site/` into the pages of `https://iauth.cc/`, with the version, size and SHA-256 of the newest `.deb` filled in:
+
+- `site/pages/en/*.html` and `site/pages/zh/*.html` hold one page each: `title`, `description`, `heading`, `nav`, `lede` and `updated`, a `---` line, then the HTML. Change both languages together and set `updated`, which becomes `lastmod` in the sitemap; the tests fail if the sections of the two differ.
+- `site/site.json` has the interface strings and the order of the guides. A new guide is a file in each language plus its name there.
+- A `<section data-faq>` or `<details data-faq>` also becomes a question in the page's `FAQPage` data. Canonical and `hreflang` links, breadcrumbs, `sitemap.xml` and `robots.txt` are generated. `site/llms.txt` is a summary for AI tools: update it when a fact on the pages changes.
+- CSS, script, icons and share images are in `repo/assets/`; `site/og.html` is the source of the share images.

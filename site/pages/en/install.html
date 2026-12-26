@@ -1,0 +1,69 @@
+title: Install iAuth on iDroid with Sileo: step-by-step guide
+description: How to turn on Sileo and tweak injection in iDroid, add the https://iauth.cc/ source, install iDroid Apple Auth, and check that it is running.
+heading: Install iAuth on iDroid
+nav: Install
+lede: Turn on two switches in iDroid, add <code>{{repo_url}}</code> to Sileo, install <strong>iDroid Apple Auth</strong>, then restart iDroid completely.
+updated: 2026-12-26
+---
+<h2 id="before">Before you start</h2>
+<ul>
+<li><strong>iDroid with the iPhone system</strong>, iOS 27.2.1. Sileo is not offered for iPadOS, macOS or the other systems. If you don't have iDroid yet, follow <a href="https://idroid.run/docs/install/">its install guide</a> first.</li>
+<li><strong>An iDroid build newer than 0.12.0.</strong> Version 0.12.0 lacks three fixes iAuth relies on, and signing out may not work there. Until the next release, turn on <b>Beta builds</b> in iDroid's settings under <b>About and updates</b>, then tap <b>Check for updates</b>. Beta builds are not tested before they are published, and you cannot go back to an older version without uninstalling.</li>
+<li><strong>No ElleKit.</strong> iAuth and ElleKit contain the same file, so only one of them can be installed for now. <a href="/troubleshooting/#ellekit">Details</a></li>
+</ul>
+
+<h2 id="switches">Turn on Sileo and tweak injection</h2>
+<p>Both switches are in iDroid's own settings on the Android side, not in iOS Settings.</p>
+<ol class="steps">
+<li>On Android's home screen, long-press the iDroid icon and choose <b>Settings</b>, then <b>Device</b>.</li>
+<li>Turn on <b>Sileo and rootless bootstrap</b> and confirm with <b>Enable</b>. iDroid downloads about 23 MB.</li>
+<li>Turn on <b>Enable tweak injection</b>, which appears right below, and confirm with <b>Enable injection</b>.</li>
+<li>Go back to the first page of the settings, tap <b>Shut down all instances</b>, then open iDroid again. Sileo is now on the Home Screen.</li>
+</ol>
+<figure class="mock">
+<div class="screen" role="img" aria-label="Drawing of iDroid's Settings, Device page, with two switches turned on: Sileo and rootless bootstrap, and Enable tweak injection">
+<p class="bar"><b>Device</b>iDroid settings</p>
+<div class="row"><span><b>Sileo and rootless bootstrap</b>Download and install Procursus CLI tools, dpkg/apt, and Sileo</span><i></i></div>
+<div class="row"><span><b>Enable tweak injection</b>Load installed tweaks on next boot</span><i></i></div>
+</div>
+<figcaption>Both must be on. Without tweak injection, iAuth installs but iOS never loads it.</figcaption>
+</figure>
+
+<h2 id="source">Add the source and install</h2>
+<ol class="steps">
+<li>In iDroid, open this site in Safari and tap <b>Add to Sileo</b> below. Or open Sileo, go to <b>Sources</b>, tap <b>+</b> and enter the address:
+<pre><code>{{repo_url}}</code></pre></li>
+<li>In Sileo, search for <b>iDroid Apple Auth</b>.</li>
+<li>Tap <b>Get</b>, then <b>Confirm</b>.</li>
+</ol>
+<div class="actions"><a class="btn main" href="sileo://source/{{repo_url}}">Add to Sileo</a></div>
+
+<h2 id="restart">Restart iDroid completely</h2>
+<p>In iDroid's settings, tap <b>Shut down all instances</b> and open iDroid again. Returning to the Home Screen or restarting only the iOS desktop is not enough: iDroid decides which system services load iAuth when it starts.</p>
+
+<h2 id="check">Check that it is running</h2>
+<ul>
+<li>A new app named <b>iAuth</b> is on the Home Screen. Its interface is in Chinese. If the card at the top says <b lang="zh-Hans">尚未导入授权</b> (“no authorization imported yet”), its background service is running and all is well. If it says <b lang="zh-Hans">无法连接 idroid-fairplayd</b> (“cannot connect”), restart iDroid again.</li>
+<li>In Safari inside iDroid, open <code>http://127.0.0.1:6969/health</code>. A page of text starting with <code>{</code> means the sign-in service is running. It includes your virtual device's identifiers, so don't post it publicly.</li>
+</ul>
+<p>Next: <a href="/sign-in/">sign in to your Apple Account</a>.</p>
+
+<h2 id="manual">Install the .deb file by hand</h2>
+<p>Use this if Sileo cannot load the source. You won't be told about updates this way.</p>
+<ol class="steps">
+<li>In Safari inside iDroid, download <a href="{{deb_url}}">iDroid Apple Auth {{version}}</a> ({{deb_size}}).</li>
+<li>Open the file in the Files app, share it and choose <b>Sileo</b>, then install it there.</li>
+<li><a href="#restart">Restart iDroid completely.</a></li>
+</ol>
+<p>In a terminal, <code>dpkg -i</code> works only as root. Without it you get <code>requested operation requires superuser privilege</code>; use Sileo instead.</p>
+<p>SHA-256 of the file: <code>{{deb_sha256}}</code></p>
+
+<h2 id="update">Update</h2>
+<p>Refresh the sources in Sileo, install the new version of iDroid Apple Auth, and restart iDroid completely. Your sign-in and imported authorization are kept.</p>
+
+<h2 id="uninstall">Uninstall</h2>
+<ol class="steps">
+<li>Sign out in iOS <b>Settings</b> first. Signing out relies on iAuth, so do it while the package is still there.</li>
+<li>If you imported an authorization, open the <b>iAuth</b> app and tap <b lang="zh-Hans">清除授权</b> (“erase authorization”).</li>
+<li>Remove <b>iDroid Apple Auth</b> in Sileo and restart iDroid.</li>
+</ol>

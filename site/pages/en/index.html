@@ -1,0 +1,87 @@
+title: iAuth: Apple Account, iCloud and App Store for iDroid
+description: Free Sileo source for iDroid. Add https://iauth.cc/ to sign in to your Apple Account and iCloud and download from the App Store on Android, without a Mac.
+heading: iAuth: Apple Account, iCloud and App Store for iDroid
+updated: 2026-12-26
+---
+<section class="hero">
+<div class="wrap">
+<div>
+<h1>Apple Account, iCloud and the App Store, on iDroid</h1>
+<p class="lede"><strong>iAuth</strong> (listed in Sileo as <strong>iDroid Apple Auth</strong>) is a free, open-source package for <a href="https://idroid.run/">iDroid</a>, the app that runs iOS on Android phones. It lets you sign in to your Apple Account and iCloud, with two-factor authentication, and download from the App Store. Everything runs on the phone; you don't need a Mac.</p>
+<div class="actions">
+<a class="btn main sileo" href="sileo://source/{{repo_url}}">Add to Sileo</a>
+<button class="btn copy" type="button" data-copy="{{repo_url}}" hidden>Copy source address</button>
+</div>
+<p class="address">Source address: <code>{{repo_url}}</code><br>“Add to Sileo” works in Safari inside iDroid. From anywhere else, copy the address and add it in Sileo.</p>
+<ul class="facts"><li>Version {{version}}</li><li>For iOS 27.2.1 on iDroid</li><li>Open source, GPL-3.0</li></ul>
+</div>
+<figure class="mock">
+<div class="screen" role="img" aria-label="Drawing of iDroid's Settings, Device page, with two switches turned on: Sileo and rootless bootstrap, and Enable tweak injection">
+<p class="bar"><b>Device</b>iDroid settings</p>
+<div class="row"><span><b>Sileo and rootless bootstrap</b>Download and install Procursus CLI tools, dpkg/apt, and Sileo</span><i></i></div>
+<div class="row"><span><b>Enable tweak injection</b>Load installed tweaks on next boot</span><i></i></div>
+</div>
+<figcaption><b>Turn on both switches first.</b> They are off by default. With only the first one on, iAuth installs but has no effect. <a href="/install/#switches">Where to find them</a></figcaption>
+</figure>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2 id="setup">Set it up in four steps</h2>
+<ol class="path">
+<li><h3><a href="/install/">Install iAuth from Sileo</a></h3><p>Turn on Sileo and tweak injection in iDroid's settings, add the source, install the package and restart iDroid.</p></li>
+<li><h3><a href="/sign-in/">Sign in to your Apple Account</a></h3><p>Use iOS Settings and your two-factor code, as on an iPhone. The first iCloud sign-in downloads about 55 MB from Apple once.</p></li>
+<li><h3><a href="/app-store/">Download from the App Store</a></h3><p>Search, tap Get and enter your password. iPhone-only apps that refuse to run on a Mac are handled automatically.</p></li>
+<li><h3><a href="/encrypted-apps/">Open encrypted apps</a> (optional)</h3><p>App Store apps are encrypted for your account. To open them, import an authorization that you export once from your own Apple silicon Mac or jailbroken iPhone.</p></li>
+</ol>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2 id="status">What works today</h2>
+<p class="intro">Status of version {{version}}. The working items were tested on a Xiaomi 17 running iOS 27.2.1 in iDroid.</p>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th scope="col">Feature</th><th scope="col">Status</th><th scope="col">Good to know</th></tr></thead>
+<tbody>
+<tr><th scope="row">Apple Account sign-in with two-factor authentication</th><td><span class="is ok">Works</span></td><td>In iOS Settings, without a Mac</td></tr>
+<tr><th scope="row">iCloud sign-in</th><td><span class="is ok">Works</span></td><td>Downloads about 55 MB from Apple the first time</td></tr>
+<tr><th scope="row">Sign out</th><td><span class="is ok">Works</span></td><td>Use an iDroid build newer than 0.12.0. <a href="/troubleshooting/#sign-out">Why</a></td></tr>
+<tr><th scope="row">App Store: browse, search, download, install</th><td><span class="is ok">Works</span></td><td>Free apps and apps you already bought</td></tr>
+<tr><th scope="row">iPhone-only apps, such as WeChat</th><td><span class="is ok">Works</span></td><td>Since version 0.4.4</td></tr>
+<tr><th scope="row">Opening encrypted App Store apps</th><td><span class="is part">Needs one more step</span></td><td><a href="/encrypted-apps/">Import your own authorization</a>, then reinstall the app</td></tr>
+<tr><th scope="row">Sign in with Apple inside other apps</th><td><span class="is no">Not yet</span></td><td>Tracked in <a href="{{github}}/issues/4">issue #4</a></td></tr>
+<tr><th scope="row">Apple Music</th><td><span class="is no">Not yet</span></td><td>Tracked in <a href="{{github}}/issues/9">issue #9</a></td></tr>
+<tr><th scope="row">iCloud Drive</th><td><span class="is no">Not yet</span></td><td>It needs file permissions that iDroid does not support yet</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2 id="faq">Questions</h2>
+<details data-faq id="need-mac"><summary>Do I need a Mac or a real iPhone?</summary><div><p>Not to sign in or to download from the App Store: iAuth does that on the phone. You need an Apple silicon Mac or a jailbroken iPhone once, only if you want to open encrypted App Store apps.</p></div></details>
+<details data-faq id="why-no-effect"><summary>I installed iAuth. Why did nothing change?</summary><div><p>Most often tweak injection is off, or iDroid was not fully restarted. In iDroid's settings, open Device and turn on Enable tweak injection, then choose Shut down all instances and open iDroid again. <a href="/troubleshooting/#no-effect">More checks</a></p></div></details>
+<details data-faq id="password"><summary>Where does my Apple Account password go?</summary><div><p>To Apple. iAuth has no server of its own: its background services accept connections only from the same phone (127.0.0.1) and talk to Apple directly. Its logs never contain your email address, password, cookies or sign-in tokens, and the <a href="{{github}}">source code</a> is public.</p></div></details>
+<details data-faq id="official"><summary>Is this made or approved by Apple?</summary><div><p>No. iAuth is an independent open-source project, and Apple can change its services at any time. Use it at your own risk.</p></div></details>
+<details data-faq id="apple-binaries"><summary>Does the package contain Apple software?</summary><div><p>No. One component that iCloud sign-in needs is downloaded from Apple's own servers to your phone and checked against a known SHA-256 value.</p></div></details>
+<details data-faq id="which-idroid"><summary>Which iDroid version and system do I need?</summary><div><p>The iPhone system with iOS 27.2.1. iDroid offers Sileo only there, not in iPadOS, macOS, watchOS or tvOS. Use an iDroid build newer than 0.12.0: that release lacks three fixes that Apple Account sign-in and sign-out rely on. They are in the beta builds published since 24 December 2026.</p></div></details>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2 id="download">Download the package directly</h2>
+<p class="intro">Sileo is the easier way and also brings updates. If the source does not load, <a href="/install/#manual">install the file by hand</a>.</p>
+<dl class="file">
+<dt>File</dt><dd><a href="{{deb_url}}">dev.idroid.ext.appleauth {{version}}</a> {{deb_size}}</dd>
+<dt>Package</dt><dd><code>dev.idroid.ext.appleauth</code></dd>
+<dt>SHA-256</dt><dd><code>{{deb_sha256}}</code></dd>
+</dl>
+<p><a href="{{github}}/releases">All versions and release notes</a></p>
+</div>
+</section>

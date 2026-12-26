@@ -1,0 +1,49 @@
+title: Sign in to Apple Account and iCloud on iDroid (Android)
+description: Sign in to an Apple Account with two-factor authentication on iDroid, what the first iCloud sign-in downloads, how to sign out, and how to start over.
+heading: Sign in to your Apple Account and iCloud
+nav: Sign in
+lede: With iAuth installed, you sign in through iOS Settings as on an iPhone, including the two-factor code. No Mac is involved.
+updated: 2026-12-26
+---
+<h2 id="before">Before you start</h2>
+<ul>
+<li>iAuth is <a href="/install/">installed</a>, tweak injection is on, and iDroid has been restarted since.</li>
+<li>You can receive your two-factor code: keep a trusted device or your trusted phone number at hand.</li>
+<li>You are on Wi-Fi, or can spare about 55 MB of mobile data.</li>
+</ul>
+
+<h2 id="steps">Sign in</h2>
+<ol class="steps">
+<li>In iOS, open <b>Settings</b> and tap the sign-in entry at the top.</li>
+<li>Enter your Apple Account email or phone number, then your password.</li>
+<li>Enter the six-digit code from your trusted device or text message.</li>
+<li>Keep the screen open until the sign-in finishes. The first time takes longer, as explained below.</li>
+</ol>
+
+<section data-faq>
+<h2 id="first-time">Why does the first iCloud sign-in take longer?</h2>
+<p>iCloud asks for a signature that only Apple's own code can make. On the first sign-in, iAuth downloads the parts it needs from Apple's servers, about 55 MB, checks them and keeps them on the phone. In our test that took about 30 seconds; a slow connection needs longer. Later sign-ins reuse the saved copy and don't download it again.</p>
+</section>
+<p>If it is still spinning after several minutes, see <a href="/troubleshooting/#stuck">Sign-in never finishes</a>.</p>
+
+<section data-faq>
+<h2 id="mac-in-list">Why does my account show a new Mac?</h2>
+<p>iAuth identifies the phone to Apple as a Mac, so Apple's sign-in alert and your account's device list can show a Mac running macOS 26.6. If it appeared when you signed in on iDroid, it is this phone.</p>
+</section>
+
+<h2 id="app-store">Sign in to the App Store</h2>
+<p>The App Store may ask for your password separately, the first time you open your account there or download something. This is normal: the store keeps its own session. Continue with <a href="/app-store/">Download from the App Store</a>.</p>
+
+<h2 id="sign-out">Sign out</h2>
+<p>Open <b>Settings</b>, tap your name, scroll down and tap <b>Sign Out</b>. If the button is gray and says the iPhone must be connected to the Internet, <a href="/troubleshooting/#sign-out">update iDroid</a>.</p>
+
+<h2 id="reset">Start over with a new device identity</h2>
+<p>If sign-in keeps failing, you can delete what iAuth has saved. It then introduces itself to Apple as a new device.</p>
+<div class="note warn"><p>The next iCloud sign-in downloads the 55 MB from Apple again. An authorization you imported for encrypted apps is kept.</p></div>
+<ol class="steps">
+<li>If you are signed in, sign out first.</li>
+<li>Install a terminal from Sileo, such as NewTerm, and run:
+<pre><code>rm -f /var/jb/var/db/idroid-auth/*</code></pre>
+<p>A message that <code>fairplay</code> is a directory is expected.</p></li>
+<li>In iDroid's settings, tap <b>Shut down all instances</b>, open iDroid again and sign in.</li>
+</ol>

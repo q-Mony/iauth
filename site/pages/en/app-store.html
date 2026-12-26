@@ -1,0 +1,49 @@
+title: App Store on iDroid: download apps, fix "App Not Compatible"
+description: Download App Store apps on iDroid with iAuth, find out why some apps install but don't open, get past "App Not Compatible", and change the store's country.
+heading: Download from the App Store on iDroid
+nav: App Store
+lede: Search, tap Get and enter your password. Installing works right away; opening most apps needs an authorization from your own account, which you import once.
+updated: 2026-12-26
+---
+<h2 id="download">Download an app</h2>
+<ol class="steps">
+<li>Open the <b>App Store</b> on iDroid's Home Screen.</li>
+<li>Find the app and tap <b>Get</b>, or the cloud button if you already own it.</li>
+<li>Enter your Apple Account password when asked. The store may ask again even though you are signed in under Settings.</li>
+<li>Wait for the download to finish. The app appears on the Home Screen.</li>
+</ol>
+
+<section data-faq>
+<h2 id="does-not-open">Why does an app install but not open?</h2>
+<p>App Store apps are encrypted with Apple's FairPlay for the account that downloaded them. A real iPhone decrypts them in hardware that iDroid does not have. To open them, <a href="/encrypted-apps/">import an authorization for your account</a> and install the app again. Apps that are not encrypted open without it.</p>
+</section>
+
+<section data-faq>
+<h2 id="not-compatible">How do I fix “App Not Compatible”?</h2>
+<p>Update iAuth to version 0.4.4 or later. The App Store treats this phone as a Mac, and some developers, WeChat's for example, don't offer their iPhone app on Macs. Since 0.4.4, iAuth notices the refusal and gets the iPhone version through the channel used by Apple Configurator, Apple's tool for managing iPhones.</p>
+<p>That channel has its own session, which starts when you enter your password in the App Store. If the message is still there after the update, sign out of the App Store, sign in again and retry the download.</p>
+</section>
+<h3 id="configurator">Still not compatible: check the Configurator session</h3>
+<p>In Safari inside iDroid, open <code>http://127.0.0.1:6969/v1/configurator/status</code>. If <code>authenticated</code> is <code>false</code>, Apple may want a two-factor code for this channel. You can give it one in a terminal:</p>
+<ol class="steps">
+<li>Install a terminal, such as NewTerm, and <code>curl</code> from Sileo. Then run:
+<pre><code>curl --data @- -H 'Content-Type: application/json' http://127.0.0.1:6969/v1/configurator/auth</code></pre></li>
+<li>Type this line with your own details, press Return, then Control-D. Typed this way, the password does not end up in the terminal's history.
+<pre><code>{"email":"you@example.com","password":"your password"}</code></pre></li>
+<li>If <code>needs_2fa</code> is <code>true</code> in the answer, run the command again and add the code you received:
+<pre><code>{"email":"you@example.com","password":"your password","code":"123456"}</code></pre></li>
+</ol>
+<p>iAuth sends the password to Apple and saves only the session it gets back.</p>
+
+<section data-faq>
+<h2 id="change-country">How do I change the App Store's country?</h2>
+<p>When you are signed in, the store follows your Apple Account's country. When you are signed out, iAuth shows the store of mainland China by default. To choose another, write its code to <code>/var/jb/var/db/idroid-auth/storefront.txt</code> and reopen the App Store. For the United States the code is <code>143441-1,29</code>.</p>
+</section>
+<pre><code>echo '143441-1,29' > /var/jb/var/db/idroid-auth/storefront.txt</code></pre>
+
+<h2 id="limits">What doesn't work yet</h2>
+<ul>
+<li><b>Sign in with Apple</b> inside other apps. The app asks you to sign in under Settings although you already are. Use the app's phone or email sign-in for now. <a href="{{github}}/issues/4">Issue #4</a></li>
+<li><b>Apple Music</b> keeps loading. <a href="{{github}}/issues/9">Issue #9</a></li>
+<li>Apps that answer <b>“This application requires macOS 15.2 or later”</b>. <a href="/troubleshooting/#macos-version">What is known</a></li>
+</ul>

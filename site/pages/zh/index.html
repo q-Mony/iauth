@@ -1,0 +1,87 @@
+title: iAuth 软件源：让 iDroid 登录 Apple 账户、iCloud 和 App Store
+description: iDroid 的免费 Sileo 软件源。添加 https://iauth.cc/，即可在安卓手机上的 iDroid 里登录 Apple 账户和 iCloud、从 App Store 下载 App，不需要 Mac。
+heading: iAuth：让 iDroid 登录 Apple 账户、iCloud 和 App Store
+updated: 2026-12-26
+---
+<section class="hero">
+<div class="wrap">
+<div>
+<h1>让 iDroid 用上 Apple 账户、iCloud 和 App Store</h1>
+<p class="lede"><strong>iAuth</strong>（在 Sileo 里叫 <strong>iDroid Apple Auth</strong>）是 <a href="https://idroid.run/zh/">iDroid</a> 的免费开源插件包。iDroid 是在安卓手机上运行 iOS 的应用；装上 iAuth 后，可以在里面登录 Apple 账户和 iCloud（支持双重认证），并从 App Store 下载 App。全部在手机上完成，不需要 Mac。</p>
+<div class="actions">
+<a class="btn main sileo" href="sileo://source/{{repo_url}}">添加到 Sileo</a>
+<button class="btn copy" type="button" data-copy="{{repo_url}}" hidden>复制源地址</button>
+</div>
+<p class="address">源地址：<code>{{repo_url}}</code><br>“添加到 Sileo”要在 iDroid 里的 Safari 中点击。在其他地方打开本页时，请复制地址，再到 Sileo 中添加。</p>
+<ul class="facts"><li>版本 {{version}}</li><li>适用于 iDroid 的 iOS 27.2.1</li><li>GPL-3.0 开源</li></ul>
+</div>
+<figure class="mock">
+<div class="screen" role="img" aria-label="示意图：iDroid 设置的“设备”页，“Sileo 与 rootless 环境”和“启用插件注入”两个开关都已打开">
+<p class="bar"><b>设备</b>iDroid 设置</p>
+<div class="row"><span><b>Sileo 与 rootless 环境</b>下载并安装 Procursus 命令行工具、dpkg/apt 与 Sileo</span><i></i></div>
+<div class="row"><span><b>启用插件注入</b>下次启动时加载已安装的插件</span><i></i></div>
+</div>
+<figcaption><b>先打开这两个开关。</b>它们默认都是关闭的。只开第一个，iAuth 装得上，但不会生效。<a href="/zh/install/#switches">开关在哪里</a></figcaption>
+</figure>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2 id="setup">四步完成设置</h2>
+<ol class="path">
+<li><h3><a href="/zh/install/">从 Sileo 安装 iAuth</a></h3><p>在 iDroid 设置里打开 Sileo 和插件注入，添加软件源，安装后重启 iDroid。</p></li>
+<li><h3><a href="/zh/sign-in/">登录 Apple 账户</a></h3><p>和 iPhone 一样，在 iOS 的“设置”里登录并输入验证码。首次登录 iCloud 会从 Apple 下载约 55 MB，只下载一次。</p></li>
+<li><h3><a href="/zh/app-store/">从 App Store 下载 App</a></h3><p>搜索，点“获取”，输入密码。微信这类不支持 Mac 的 iPhone App 会自动换一种方式下载。</p></li>
+<li><h3><a href="/zh/encrypted-apps/">打开加密的 App</a>（可选）</h3><p>App Store 的 App 按账户加密。想打开它们，需要从自己的 Apple 芯片 Mac 或已越狱的 iPhone 导出一次授权，再导入 iAuth。</p></li>
+</ol>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2 id="status">目前支持的功能</h2>
+<p class="intro">以下是 {{version}} 版的情况。标为“可用”的功能在小米 17 上的 iDroid（iOS 27.2.1）中测试过。</p>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th scope="col">功能</th><th scope="col">状态</th><th scope="col">说明</th></tr></thead>
+<tbody>
+<tr><th scope="row">登录 Apple 账户（双重认证）</th><td><span class="is ok">可用</span></td><td>在 iOS“设置”中登录，不需要 Mac</td></tr>
+<tr><th scope="row">登录 iCloud</th><td><span class="is ok">可用</span></td><td>首次登录会从 Apple 下载约 55 MB</td></tr>
+<tr><th scope="row">退出登录</th><td><span class="is ok">可用</span></td><td>需要比 0.12.0 更新的 iDroid，<a href="/zh/troubleshooting/#sign-out">原因</a></td></tr>
+<tr><th scope="row">App Store 浏览、搜索、下载、安装</th><td><span class="is ok">可用</span></td><td>免费 App 和已购买的 App</td></tr>
+<tr><th scope="row">微信等只支持 iPhone 的 App</th><td><span class="is ok">可用</span></td><td>0.4.4 版起支持</td></tr>
+<tr><th scope="row">打开加密的 App Store App</th><td><span class="is part">还需一步</span></td><td><a href="/zh/encrypted-apps/">导入自己的授权</a>后重新安装 App</td></tr>
+<tr><th scope="row">在其他 App 里“通过 Apple 登录”</th><td><span class="is no">暂不支持</span></td><td>进展见 <a href="{{github}}/issues/4">issue #4</a></td></tr>
+<tr><th scope="row">Apple Music</th><td><span class="is no">暂不支持</span></td><td>进展见 <a href="{{github}}/issues/9">issue #9</a></td></tr>
+<tr><th scope="row">iCloud 云盘</th><td><span class="is no">暂不支持</span></td><td>依赖 iDroid 尚未支持的一种文件权限</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2 id="faq">常见问题</h2>
+<details data-faq id="need-mac"><summary>需要 Mac 或真 iPhone 吗？</summary><div><p>登录账户和从 App Store 下载都不需要，iAuth 在手机上就能完成。只有想打开加密的 App Store App 时，才需要用 Apple 芯片的 Mac 或已越狱的 iPhone 导出一次授权。</p></div></details>
+<details data-faq id="why-no-effect"><summary>装好了 iAuth，为什么没有任何变化？</summary><div><p>多半是没有打开插件注入，或者没有完全重启 iDroid。请在 iDroid 设置的“设备”页打开“启用插件注入”，再点“关闭所有实例”，然后重新打开 iDroid。<a href="/zh/troubleshooting/#no-effect">更多检查方法</a></p></div></details>
+<details data-faq id="password"><summary>我的 Apple 账户密码会发到哪里？</summary><div><p>只发给 Apple。iAuth 没有自己的服务器：它的后台服务只接受本机（127.0.0.1）的连接，并直接与 Apple 通信。日志里不会记录邮箱、密码、Cookie 或登录令牌，<a href="{{github}}">源代码</a>也是公开的。</p></div></details>
+<details data-faq id="official"><summary>这是 Apple 官方的吗？</summary><div><p>不是。iAuth 是独立的开源项目，Apple 随时可能调整它的服务。请自行承担使用风险。</p></div></details>
+<details data-faq id="apple-binaries"><summary>软件包里有 Apple 的软件吗？</summary><div><p>没有。登录 iCloud 需要的一个组件，会由你的手机直接从 Apple 服务器下载，并核对固定的 SHA-256 值。</p></div></details>
+<details data-faq id="which-idroid"><summary>需要哪个版本的 iDroid？iPad 或 Mac 系统能用吗？</summary><div><p>需要 iDroid 里的 iPhone 系统，版本为 iOS 27.2.1。iDroid 只在 iPhone 系统中提供 Sileo，iPadOS、macOS、watchOS 和 tvOS 都不行。请使用比 0.12.0 更新的 iDroid：0.12.0 缺少登录和退出 Apple 账户所依赖的三项修复，它们包含在 2026 年 12 月 24 日之后发布的测试版中。</p></div></details>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2 id="download">直接下载安装包</h2>
+<p class="intro">推荐用 Sileo 安装，以后能收到更新。如果软件源加载不出来，可以<a href="/zh/install/#manual">手动安装</a>。</p>
+<dl class="file">
+<dt>文件</dt><dd><a href="{{deb_url}}">dev.idroid.ext.appleauth {{version}}</a> {{deb_size}}</dd>
+<dt>包名</dt><dd><code>dev.idroid.ext.appleauth</code></dd>
+<dt>SHA-256</dt><dd><code>{{deb_sha256}}</code></dd>
+</dl>
+<p><a href="{{github}}/releases">全部版本与更新说明</a></p>
+</div>
+</section>
