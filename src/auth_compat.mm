@@ -2177,7 +2177,7 @@ static NSString* join_key_names(NSDictionary* d) {
 }
 
 static NSString* const kMacStoreUA =
-    @"MacAppStore/3.0 TestFlight/4.4.0 (Macintosh; OS X 13.1; 22C65) AppleWebKit/8614.3.7.1.5 AMS/1 (dt:1)";
+    @"MacAppStore/3.0 TestFlight/4.4.0 (Macintosh; OS X 26.6; 25F84) AppleWebKit/8614.3.7.1.5 AMS/1 (dt:1)";
 
 static id rewrite_store_request(id req) {
   if (!g_is_store_proc || !req || ![req isKindOfClass:[NSURLRequest class]]) return req;

@@ -75,7 +75,7 @@ constexpr const char* kStoreProvUserAgent =
 constexpr const char* kStoreFinishUrl =
     "https://auth.itunes.apple.com/auth/v1/otp/1.5/finish";
 constexpr const char* kStoreUserAgent =
-    "MacAppStore/3.0 TestFlight/4.4.0 (Macintosh; OS X 13.1; 22C65) AppleWebKit/8614.3.7.1.5 AMS/1 (dt:1)";
+    "MacAppStore/3.0 TestFlight/4.4.0 (Macintosh; OS X 26.6; 25F84) AppleWebKit/8614.3.7.1.5 AMS/1 (dt:1)";
 constexpr const char* kConfiguratorUserAgent =
     "Configurator/2.21 (Macintosh; OS X 27.0.1; 26A434) AppleWebKit/0625.2.5.11.6";
 constexpr const char* kConfiguratorClientApp = "me.majd.ipatool";
