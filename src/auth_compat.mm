@@ -20,6 +20,8 @@
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <mach-o/dyld.h>
+#include <mach-o/fat.h>
+#include <mach-o/loader.h>
 #include <netinet/in.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
@@ -56,6 +58,7 @@ namespace {
 
 constexpr uint16_t kDaemonPort = 6969;
 constexpr uint16_t kNacRelayPort = 19836;
+constexpr uint16_t kFairplayPort = 6968;
 constexpr const char* kLogPath = "/var/jb/tmp/auth-compat.log";
 constexpr const char* kLogBackupPath = "/var/jb/tmp/auth-compat.log.1";
 constexpr off_t kLogMaxBytes = 512 * 1024;
@@ -81,6 +84,7 @@ bool g_is_auth_proc = false;
 bool g_is_store_proc = false;
 bool g_is_appstore = false;
 bool g_is_appstored = false;
+bool g_is_installd = false;
 bool g_is_preferences = false;
 bool g_is_akd = false;
 bool g_is_accountsd = false;
@@ -2416,6 +2420,8 @@ static std::atomic<int64_t> g_last_cfg_boot_ms{0};
 
 static bool dd_is_buy_path(NSString* path);
 static void dd_cache_sinf(uint64_t itemId, NSString* bid, NSData* sinf);
+static void dd_cache_sinfs(uint64_t itemId, NSString* bid, NSArray<NSData*>* sinfs);
+static NSArray<NSData*>* dd_extract_sinfs_array(id sinfsObj);
 static void dd_extract_buy_context_from_task(id task, uint64_t* itemIdOut, uint64_t* evidOut,
                                              uint64_t* dsidOut, NSString* __autoreleasing* hostOut,
                                              NSString* __autoreleasing* sfOut,
@@ -2667,6 +2673,14 @@ static void hook_purchase_proto_handle(id self, SEL _cmd, id task, id metrics, i
         else if ([dp isKindOfClass:[NSString class]]) dpLen = [(NSString*)dp length];
         id sinfs = it0[@"sinfs"];
         if ([sinfs isKindOfClass:[NSArray class]]) sinfCnt = static_cast<int>([(NSArray*)sinfs count]);
+        NSArray<NSData*>* sinfBlobs = dd_extract_sinfs_array(sinfs);
+        if (sinfBlobs.count > 0) {
+          NSDictionary* md = [it0[@"metadata"] isKindOfClass:[NSDictionary class]] ? it0[@"metadata"] : nil;
+          uint64_t respItemId = parse_u64_obj(it0[@"songId"] ?: md[@"itemId"] ?: md[@"item-id"]);
+          NSString* respBid = [md[@"softwareVersionBundleId"] isKindOfClass:[NSString class]]
+              ? md[@"softwareVersionBundleId"] : nil;
+          if (respItemId > 0 || respBid.length > 0) dd_cache_sinfs(respItemId, respBid, sinfBlobs);
+        }
         id au = it0[@"URL"] ?: it0[@"url"];
         if ([au isKindOfClass:[NSString class]]) {
           NSURL* parsed = [NSURL URLWithString:(NSString*)au];
@@ -2786,12 +2800,10 @@ static void hook_purchase_proto_handle(id self, SEL _cmd, id task, id metrics, i
                   NSDictionary* md = [it0[@"metadata"] isKindOfClass:[NSDictionary class]] ? it0[@"metadata"] : nil;
                   NSString* bid = [md[@"softwareVersionBundleId"] isKindOfClass:[NSString class]]
                       ? md[@"softwareVersionBundleId"] : nil;
-                  NSArray* sinfs = [it0[@"sinfs"] isKindOfClass:[NSArray class]] ? it0[@"sinfs"] : nil;
-                  for (id entry in sinfs) {
-                    if ([entry isKindOfClass:[NSDictionary class]] && [entry[@"sinf"] isKindOfClass:[NSData class]]) {
-                      dd_cache_sinf(itemId, bid, (NSData*)entry[@"sinf"]);
-                      break;
-                    }
+                  NSArray<NSData*>* sinfBlobs = dd_extract_sinfs_array(it0[@"sinfs"]);
+                  if (sinfBlobs.count > 0) {
+                    dd_cache_sinf(itemId, bid, sinfBlobs[0]);
+                    dd_cache_sinfs(itemId, bid, sinfBlobs);
                   }
                 }
                 logf("Configurator buyProduct fallback OK (%s) item=%llu songs=%lu bytes=%lu",
@@ -3045,6 +3057,10 @@ static NSMutableDictionary<NSString*, NSString*>* g_dd_buy_hdrs = nil;
 static NSDictionary* g_dd_buy_body = nil;
 static NSMutableDictionary<NSNumber*, NSData*>* g_dd_sinf_by_item = nil;
 static NSMutableDictionary<NSString*, NSData*>* g_dd_sinf_by_bundle = nil;
+static NSMutableDictionary<NSNumber*, NSArray<NSData*>*>* g_dd_sinfs_by_item = nil;
+static NSMutableDictionary<NSString*, NSArray<NSData*>*>* g_dd_sinfs_by_bundle = nil;
+static NSMutableDictionary<NSNumber*, NSString*>* g_dd_fp_asset_by_item = nil;
+static NSMutableDictionary<NSString*, NSString*>* g_dd_fp_asset_by_bundle = nil;
 static __thread int t_in_dd_fetch = 0;
 
 static void dd_set_hdr_ci(NSMutableDictionary<NSString*, NSString*>* d, NSString* key, NSString* val) {
@@ -3307,6 +3323,7 @@ struct PlaintextAsset {
   NSArray<NSString*>* chunkHashes = nil;
   uint32_t chunkSize = 0;
   NSData* sinf = nil;
+  NSArray<NSData*>* sinfs = nil;
   const char* src = "none";
   long failCode = 0;
   int songs = 0;
@@ -3369,13 +3386,8 @@ static bool dd_parse_plaintext_plist(NSData* data, const char* srcTag, Plaintext
       out.chunkHashes = hashes;
     }
   }
-  NSArray* sinfs = [item[@"sinfs"] isKindOfClass:[NSArray class]] ? item[@"sinfs"] : nil;
-  for (id entry in sinfs) {
-    if ([entry isKindOfClass:[NSDictionary class]] && [entry[@"sinf"] isKindOfClass:[NSData class]]) {
-      NSData* s = entry[@"sinf"];
-      if (s.length > 0) { out.sinf = s; break; }
-    }
-  }
+  out.sinfs = dd_extract_sinfs_array(item[@"sinfs"]);
+  if (out.sinfs.count > 0) out.sinf = out.sinfs[0];
   return true;
 }
 
@@ -3831,6 +3843,237 @@ static NSData* dd_load_sinf(uint64_t itemId, NSString* bid) {
   return nil;
 }
 
+
+static NSArray<NSData*>* dd_extract_sinfs_array(id sinfsObj) {
+  if (![sinfsObj isKindOfClass:[NSArray class]]) return nil;
+  NSMutableArray<NSData*>* out = [NSMutableArray array];
+  for (id entry in (NSArray*)sinfsObj) {
+    if ([entry isKindOfClass:[NSDictionary class]] && [entry[@"sinf"] isKindOfClass:[NSData class]]) {
+      NSData* s = (NSData*)entry[@"sinf"];
+      if (s.length > 0) [out addObject:s];
+    }
+  }
+  return out.count > 0 ? out : nil;
+}
+
+static void dd_cache_sinfs(uint64_t itemId, NSString* bid, NSArray<NSData*>* sinfs) {
+  if (!sinfs.count) return;
+  NSArray<NSData*>* copy = [[NSArray alloc] initWithArray:sinfs copyItems:YES];
+  pthread_mutex_lock(&g_dd_mu);
+  if (!g_dd_sinfs_by_item) g_dd_sinfs_by_item = [NSMutableDictionary dictionary];
+  if (!g_dd_sinfs_by_bundle) g_dd_sinfs_by_bundle = [NSMutableDictionary dictionary];
+  if (itemId > 0) g_dd_sinfs_by_item[@(itemId)] = copy;
+  if (bid.length > 0) g_dd_sinfs_by_bundle[bid] = copy;
+  pthread_mutex_unlock(&g_dd_mu);
+}
+
+static NSArray<NSData*>* dd_load_sinfs(uint64_t itemId, NSString* bid) {
+  pthread_mutex_lock(&g_dd_mu);
+  NSArray<NSData*>* found = (itemId > 0 && g_dd_sinfs_by_item) ? g_dd_sinfs_by_item[@(itemId)] : nil;
+  if (!found && bid.length > 0 && g_dd_sinfs_by_bundle) found = g_dd_sinfs_by_bundle[bid];
+  pthread_mutex_unlock(&g_dd_mu);
+  return found.count > 0 ? found : nil;
+}
+
+static void dd_fairplay_remove_asset_id(NSString* assetId) {
+  if (!assetId.length) return;
+  NSData* body = [NSJSONSerialization dataWithJSONObject:@{@"id": assetId} options:0 error:nil];
+  if (!body.length) return;
+  int st = 0;
+  std::vector<uint8_t> resp;
+  (void)local_http_port(kFairplayPort, "POST", "/v1/fairplay/asset/remove", "application/json",
+                        body.bytes, body.length, &st, resp);
+}
+
+static void dd_fairplay_track_asset(uint64_t itemId, NSString* bid, NSString* assetId) {
+  if (!assetId.length) return;
+  NSString* prev = nil;
+  pthread_mutex_lock(&g_dd_mu);
+  if (!g_dd_fp_asset_by_item) g_dd_fp_asset_by_item = [NSMutableDictionary dictionary];
+  if (!g_dd_fp_asset_by_bundle) g_dd_fp_asset_by_bundle = [NSMutableDictionary dictionary];
+  if (itemId > 0) {
+    prev = g_dd_fp_asset_by_item[@(itemId)];
+    g_dd_fp_asset_by_item[@(itemId)] = [assetId copy];
+  }
+  if (bid.length > 0) {
+    if (!prev) prev = g_dd_fp_asset_by_bundle[bid];
+    g_dd_fp_asset_by_bundle[bid] = [assetId copy];
+  }
+  pthread_mutex_unlock(&g_dd_mu);
+  if (prev.length && ![prev isEqualToString:assetId]) {
+    dd_fairplay_remove_asset_id(prev);
+  }
+}
+
+static NSString* dd_fairplay_pop_asset(uint64_t itemId, NSString* bid) {
+  NSString* found = nil;
+  pthread_mutex_lock(&g_dd_mu);
+  if (itemId > 0 && g_dd_fp_asset_by_item) {
+    found = g_dd_fp_asset_by_item[@(itemId)];
+    if (found) [g_dd_fp_asset_by_item removeObjectForKey:@(itemId)];
+  }
+  if (bid.length > 0 && g_dd_fp_asset_by_bundle) {
+    NSString* byBid = g_dd_fp_asset_by_bundle[bid];
+    if (!found) found = byBid;
+    if (byBid && (!found || [byBid isEqualToString:found])) [g_dd_fp_asset_by_bundle removeObjectForKey:bid];
+  }
+  pthread_mutex_unlock(&g_dd_mu);
+  return found;
+}
+
+// Offline FairPlay daemon (127.0.0.1:6968).  It only applies when the user has imported
+// an authorization: its status says available=no without one, so the old install path is
+// left exactly as it was for every other device.
+static bool dd_fairplay_available(void) {
+  int st = 0;
+  std::vector<uint8_t> resp;
+  if (!local_http_port(kFairplayPort, "GET", "/v1/fairplay/status", nullptr, nullptr, 0, &st, resp) ||
+      st != 200 || resp.empty())
+    return false;
+  NSData* d = [NSData dataWithBytes:resp.data() length:resp.size()];
+  id obj = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
+  return [obj isKindOfClass:[NSDictionary class]] && [((NSDictionary*)obj)[@"available"] boolValue];
+}
+
+// Ask the daemon to fetch, inject store SINF(s) if absent, and decrypt the source IPA.
+// It returns when the file is ready to be served (or failed); appstored then downloads
+// that local file itself.
+static bool dd_fairplay_prepare_asset(id dlTask, NSString* sourceURL, NSArray<NSData*>* sinfs,
+                                      uint64_t itemId, NSString* bid,
+                                      NSString* __autoreleasing* outURL, uint64_t* outSize,
+                                      bool* outPlaintextVerified, bool* outPassthrough) {
+  if (!sourceURL.length) return false;
+  NSMutableDictionary* req = [NSMutableDictionary dictionaryWithDictionary:@{
+    @"url": sourceURL,
+    @"item_id": [NSString stringWithFormat:@"%llu", static_cast<unsigned long long>(itemId)],
+    @"bundle_id": bid ?: @"",
+  }];
+  if (sinfs.count > 0) {
+    NSMutableArray<NSString*>* b64 = [NSMutableArray arrayWithCapacity:sinfs.count];
+    for (NSData* s in sinfs) {
+      if ([s isKindOfClass:[NSData class]] && s.length > 0) {
+        [b64 addObject:[s base64EncodedStringWithOptions:0]];
+      }
+    }
+    if (b64.count > 0) req[@"sinfs"] = b64;
+  }
+  NSData* body = [NSJSONSerialization dataWithJSONObject:req options:0 error:nil];
+  int st = 0;
+  std::vector<uint8_t> resp;
+  if (!body.length ||
+      !local_http_port(kFairplayPort, "POST", "/v1/fairplay/asset", "application/json",
+                       body.bytes, body.length, &st, resp) ||
+      st != 200 || resp.empty()) {
+    logf("FairPlay asset queue failed item=%llu status=%d", static_cast<unsigned long long>(itemId), st);
+    return false;
+  }
+  NSData* d = [NSData dataWithBytes:resp.data() length:resp.size()];
+  id obj = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
+  NSString* assetId = [obj isKindOfClass:[NSDictionary class]] ? ((NSDictionary*)obj)[@"id"] : nil;
+  if (![assetId isKindOfClass:[NSString class]] || assetId.length == 0) {
+    logf("FairPlay asset queue invalid response item=%llu", static_cast<unsigned long long>(itemId));
+    return false;
+  }
+  NSString* statusPath = [NSString stringWithFormat:@"/v1/fairplay/asset/status?id=%@", assetId];
+  const int64_t deadline = monotonic_ms() + 15LL * 60LL * 1000LL;
+  for (;;) {
+    if (dlTask && [dlTask respondsToSelector:@selector(isCancelled)] &&
+        ((BOOL (*)(id, SEL))objc_msgSend)(dlTask, sel_registerName("isCancelled"))) {
+      logf("FairPlay asset cancelled item=%llu id=%s", static_cast<unsigned long long>(itemId),
+           assetId.UTF8String ?: "?");
+      dd_fairplay_remove_asset_id(assetId);
+      return false;
+    }
+    if (monotonic_ms() >= deadline) {
+      logf("FairPlay asset timeout item=%llu id=%s", static_cast<unsigned long long>(itemId),
+           assetId.UTF8String ?: "?");
+      dd_fairplay_remove_asset_id(assetId);
+      return false;
+    }
+    int sst = 0;
+    std::vector<uint8_t> sr;
+    if (!local_http_port(kFairplayPort, "GET", statusPath.UTF8String, nullptr, nullptr, 0, &sst, sr) ||
+        sst != 200 || sr.empty()) {
+      logf("FairPlay asset status failed item=%llu status=%d", static_cast<unsigned long long>(itemId), sst);
+      return false;
+    }
+    NSData* sd = [NSData dataWithBytes:sr.data() length:sr.size()];
+    id so = [NSJSONSerialization JSONObjectWithData:sd options:0 error:nil];
+    if (![so isKindOfClass:[NSDictionary class]]) return false;
+    NSDictionary* dict = (NSDictionary*)so;
+    NSString* state = [dict[@"state"] isKindOfClass:[NSString class]] ? dict[@"state"] : nil;
+    if ([state isEqualToString:@"ready"]) {
+      dd_fairplay_track_asset(itemId, bid, assetId);
+      if (outURL) *outURL = [NSString stringWithFormat:@"http://127.0.0.1:%u/v1/fairplay/asset/%@",
+                                                        kFairplayPort, assetId];
+      if (outSize) *outSize = parse_u64_obj(dict[@"bytes"]);
+      if (outPlaintextVerified) *outPlaintextVerified = [dict[@"plaintext_verified"] boolValue];
+      if (outPassthrough) *outPassthrough = [dict[@"passthrough"] boolValue];
+      return true;
+    }
+    if ([state isEqualToString:@"failed"]) {
+      NSString* err = [dict[@"error"] isKindOfClass:[NSString class]] ? dict[@"error"] : @"unknown";
+      logf("FairPlay asset failed item=%llu error=%s", static_cast<unsigned long long>(itemId),
+           err.UTF8String ?: "?");
+      dd_fairplay_remove_asset_id(assetId);
+      return false;
+    }
+    usleep(200000);
+  }
+}
+
+// Rewrite the package's download properties to a new URL.  With no chunk hashes the
+// daemon-served file gets the same "no hash_array" shape the existing Configurator path
+// already uses; the original hashes cannot describe the new (decrypted) bytes.
+static BOOL dd_rewrite_package_asset(id pkg, id pprops, NSString* urlStr, uint64_t fileSize,
+                                     uint64_t uncompressedSize, NSArray* chunkHashes, uint32_t chunkSize,
+                                     NSData* sinf, uint64_t itemId, NSString* bid) {
+  NSURL* newURL = urlStr.length ? [NSURL URLWithString:urlStr] : nil;
+  if (!newURL || ![pprops isKindOfClass:[NSDictionary class]]) return NO;
+  NSMutableDictionary* mut = [pprops isKindOfClass:[NSMutableDictionary class]]
+      ? (NSMutableDictionary*)pprops : [(NSDictionary*)pprops mutableCopy];
+  uint64_t oldDisk = parse_u64_obj(mut[@"disk_usage"]);
+  uint64_t need = 0;
+  if (fileSize > 0) {
+    uint64_t est = fileSize + (fileSize / 2ULL);
+    need = (uncompressedSize > est) ? uncompressedSize : est;
+  }
+  uint64_t newDisk = (need > oldDisk) ? need : oldDisk;
+
+  mut[@"package_url"] = newURL;
+  [mut removeObjectForKey:@"dp_info"];
+  [mut removeObjectForKey:@"clear_hash_array"];
+  [mut removeObjectForKey:@"data_promise_id"];
+  [mut removeObjectForKey:@"variant_id"];
+  [mut removeObjectForKey:@"bytes_offset"];
+  [mut removeObjectForKey:@"bytes_remaining"];
+  [mut removeObjectForKey:@"delta_algorithm"];
+  mut[@"compression"] = @0;
+  mut[@"streaming_zip"] = @0;
+  if (fileSize > 0) mut[@"bytes_total"] = @(fileSize);
+  else [mut removeObjectForKey:@"bytes_total"];
+  if (newDisk > 0) mut[@"disk_usage"] = @(newDisk);
+  if (chunkHashes.count > 0 && chunkSize > 0) {
+    mut[@"hash_array"] = chunkHashes;
+    mut[@"hash_size"] = @(chunkSize);
+    mut[@"hash_type"] = @1;
+  } else {
+    [mut removeObjectForKey:@"hash_array"];
+    [mut removeObjectForKey:@"hash_size"];
+    [mut removeObjectForKey:@"hash_type"];
+  }
+  if (sinf.length > 0) {
+    mut[@"sinf"] = sinf;
+    dd_cache_sinf(itemId, bid, sinf);
+  }
+  if (mut != pprops) {
+    Ivar iv = class_getInstanceVariable(object_getClass(pkg), "_propertyValues");
+    if (!iv) iv = class_getInstanceVariable(class_getSuperclass(object_getClass(pkg)), "_propertyValues");
+    if (iv) object_setIvar(pkg, iv, mut);
+  }
+  return YES;
+}
+
 static void (*orig_app_dl_main)(id, SEL, id) = nullptr;
 static __thread int t_in_app_dl = 0;
 static void hook_app_dl_main(id self, SEL _cmd, id handler) {
@@ -3878,56 +4121,79 @@ static void hook_app_dl_main(id self, SEL _cmd, id handler) {
            bid.UTF8String ?: "nil", dpLen, sinfLen,
            static_cast<unsigned long long>(bytesTotal), streamZip, pkgHost.UTF8String ?: "none");
 
-      if (dpLen > 0 && itemId > 0 && [pprops isKindOfClass:[NSDictionary class]]) {
+      if (itemId > 0 && [pprops isKindOfClass:[NSDictionary class]]) {
+        NSDictionary* pdict = (NSDictionary*)pprops;
         PlaintextAsset asset;
-        if (dd_fetch_plaintext_ipa(itemId, evid, dsid, sf, asset) && asset.url.length > 0) {
-          NSURL* newURL = [NSURL URLWithString:asset.url];
-          if (newURL) {
-            NSMutableDictionary* mut = [pprops isKindOfClass:[NSMutableDictionary class]]
-                ? (NSMutableDictionary*)pprops : [(NSDictionary*)pprops mutableCopy];
-            uint64_t oldDisk = parse_u64_obj(mut[@"disk_usage"]);
-            uint64_t est = asset.fileSize + (asset.fileSize / 2ULL);
-            uint64_t need = (asset.uncompressedSize > est) ? asset.uncompressedSize : est;
-            uint64_t newDisk = (need > oldDisk) ? need : oldDisk;
+        bool haveAsset = false;
+        bool isLoopback = false;
+        if (dpLen > 0) {
+          haveAsset = dd_fetch_plaintext_ipa(itemId, evid, dsid, sf, asset) && asset.url.length > 0;
+        } else {
+          id pu = pdict[@"package_url"];
+          NSString* us = nil;
+          if ([pu isKindOfClass:[NSURL class]]) us = [(NSURL*)pu absoluteString];
+          else if ([pu isKindOfClass:[NSString class]]) us = (NSString*)pu;
+          if (us.length > 0) {
+            NSURL* parsedPU = [NSURL URLWithString:us];
+            NSString* puHost = parsedPU.host.lowercaseString;
+            isLoopback = [puHost isEqualToString:@"127.0.0.1"] ||
+                         [puHost isEqualToString:@"localhost"] ||
+                         [puHost isEqualToString:@"::1"];
+            asset.url = us;
+            asset.fileSize = bytesTotal;
+            if ([pdict[@"sinf"] isKindOfClass:[NSData class]]) asset.sinf = (NSData*)pdict[@"sinf"];
+            asset.uncompressedSize = parse_u64_obj(pdict[@"uncompressedSize"] ?: pdict[@"uncompressed_size"]);
+            asset.src = "StoreURL";
+            haveAsset = true;
+          }
+        }
 
-            mut[@"package_url"] = newURL;
-            [mut removeObjectForKey:@"dp_info"];
-            [mut removeObjectForKey:@"clear_hash_array"];
-            [mut removeObjectForKey:@"data_promise_id"];
-            [mut removeObjectForKey:@"variant_id"];
-            [mut removeObjectForKey:@"bytes_offset"];
-            [mut removeObjectForKey:@"bytes_remaining"];
-            [mut removeObjectForKey:@"delta_algorithm"];
-            mut[@"compression"] = @0;
-            mut[@"streaming_zip"] = @0;
-            if (asset.fileSize > 0) mut[@"bytes_total"] = @(asset.fileSize);
-            else [mut removeObjectForKey:@"bytes_total"];
-            if (newDisk > 0) mut[@"disk_usage"] = @(newDisk);
-            if (asset.chunkHashes.count > 0 && asset.chunkSize > 0) {
-              mut[@"hash_array"] = asset.chunkHashes;
-              mut[@"hash_size"] = @(asset.chunkSize);
-              mut[@"hash_type"] = @1;
-            } else {
-              [mut removeObjectForKey:@"hash_array"];
-              [mut removeObjectForKey:@"hash_size"];
-              [mut removeObjectForKey:@"hash_type"];
-            }
+        bool fairplayDone = false;
+        if (haveAsset && !isLoopback && dd_fairplay_available()) {
+          NSArray<NSData*>* sinfsToSend = nil;
+          if (asset.sinfs.count > 0) {
+            sinfsToSend = asset.sinfs;
+          } else {
+            NSArray<NSData*>* cached = dd_load_sinfs(itemId, bid);
             if (asset.sinf.length > 0) {
-              mut[@"sinf"] = asset.sinf;
-              dd_cache_sinf(itemId, bid, asset.sinf);
+              if (cached.count > 0 && [cached[0] isEqualToData:asset.sinf]) sinfsToSend = cached;
+              else sinfsToSend = @[asset.sinf];
+            } else if (cached.count > 0) {
+              sinfsToSend = cached;
+            } else {
+              NSData* single = dd_load_sinf(itemId, bid);
+              if (single.length > 0) sinfsToSend = @[single];
             }
-            if (mut != pprops) {
-              Ivar iv = class_getInstanceVariable(object_getClass(pkg), "_propertyValues");
-              if (!iv) iv = class_getInstanceVariable(class_getSuperclass(object_getClass(pkg)), "_propertyValues");
-              if (iv) object_setIvar(pkg, iv, mut);
+          }
+          NSString* localURL = nil;
+          uint64_t newSize = 0;
+          bool verified = false, passthrough = false;
+          if (dd_fairplay_prepare_asset(self, asset.url, sinfsToSend, itemId, bid,
+                                        &localURL, &newSize, &verified, &passthrough)) {
+            if (dd_rewrite_package_asset(pkg, pprops, localURL, newSize, asset.uncompressedSize,
+                                         nil, 0, asset.sinf, itemId, bid)) {
+              fairplayDone = true;
+              logf("FairPlay asset OK item=%llu bytes=%llu sinfs=%lu verified=%d passthrough=%d",
+                   static_cast<unsigned long long>(itemId),
+                   static_cast<unsigned long long>(newSize),
+                   static_cast<unsigned long>(sinfsToSend.count),
+                   verified ? 1 : 0, passthrough ? 1 : 0);
             }
-            logf("PlaintextIPA rewrite OK src=%s item=%llu bytes=%llu disk=%llu chunks=%lu sinf=%lu host=%s",
+          } else {
+            logf("FairPlay asset unavailable item=%llu; keeping the original download path",
+                 static_cast<unsigned long long>(itemId));
+          }
+        }
+
+        if (!fairplayDone && dpLen > 0 && haveAsset) {
+          if (dd_rewrite_package_asset(pkg, pprops, asset.url, asset.fileSize, asset.uncompressedSize,
+                                       asset.chunkHashes, asset.chunkSize, asset.sinf, itemId, bid)) {
+            logf("PlaintextIPA rewrite OK src=%s item=%llu bytes=%llu chunks=%lu sinf=%lu host=%s",
                  asset.src, static_cast<unsigned long long>(itemId),
                  static_cast<unsigned long long>(asset.fileSize),
-                 static_cast<unsigned long long>(newDisk),
                  static_cast<unsigned long>(asset.chunkHashes.count),
                  static_cast<unsigned long>(asset.sinf.length),
-                 newURL.host.UTF8String ?: "none");
+                 [NSURL URLWithString:asset.url].host.UTF8String ?: "none");
           }
         }
       }
@@ -3952,6 +4218,13 @@ static void hook_app_inst_main(id self, SEL _cmd) {
         itemId = parse_u64_obj(idict[@"item_id"] ?: idict[@"adam_id"]);
         if ([idict[@"bundle_id"] isKindOfClass:[NSString class]]) bid = idict[@"bundle_id"];
       }
+      NSString* fpAssetId = dd_fairplay_pop_asset(itemId, bid);
+      if (fpAssetId.length > 0) {
+        NSString* idCopy = [fpAssetId copy];
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+          dd_fairplay_remove_asset_id(idCopy);
+        });
+      }
       NSData* cachedSinf = dd_load_sinf(itemId, bid);
       if (cachedSinf.length > 0 && [pprops isKindOfClass:[NSDictionary class]]) {
         NSMutableDictionary* mut = [pprops isKindOfClass:[NSMutableDictionary class]]
@@ -3973,6 +4246,323 @@ static void hook_app_inst_main(id self, SEL _cmd) {
     }
   }
   if (orig_app_inst_main) orig_app_inst_main(self, _cmd);
+}
+
+// --- installd FairPlay-decrypted binary verification support ---
+// After idroid-fairplayd decrypts an App Store IPA (setting cryptid=0 and verifying
+// pre-encryption CodeDirectory hashes), the main CodeDirectory page hashes still
+// reference the pre-decrypt ciphertext so libmis rejects the binary with 0xe8008019.
+// Only for exact Mach-O SHA-256 digests freshly registered by idroid-fairplayd
+// (/v1/fairplay/verified), extract the binary's own untouched LC_CODE_SIGNATURE
+// metadata (SigningID, TeamID, Entitlements, CdHash, leaf certificate) so installd
+// completes installation with the app's genuine Apple entitlements intact.
+
+static NSString* fp_resolve_macho_path_for_url(NSURL* url, NSString* __autoreleasing* outBundleId) {
+  if (outBundleId) *outBundleId = nil;
+  if (![url isKindOfClass:[NSURL class]] || !url.isFileURL || !url.path.length) return nil;
+  NSString* path = url.path;
+  BOOL isDir = NO;
+  if (![[NSFileManager defaultManager] fileExistsAtPath:path isDirectory:&isDir]) return nil;
+  if (!isDir) return path;
+  NSDictionary* info = [NSDictionary dictionaryWithContentsOfFile:
+      [path stringByAppendingPathComponent:@"Info.plist"]];
+  if (![info isKindOfClass:[NSDictionary class]]) return nil;
+  if (outBundleId && [info[@"CFBundleIdentifier"] isKindOfClass:[NSString class]]) {
+    *outBundleId = info[@"CFBundleIdentifier"];
+  }
+  NSString* exec = [info[@"CFBundleExecutable"] isKindOfClass:[NSString class]]
+      ? info[@"CFBundleExecutable"] : nil;
+  if (!exec.length || [exec containsString:@"/"] || [exec isEqualToString:@".."]) return nil;
+  return [path stringByAppendingPathComponent:exec];
+}
+
+static bool fp_sha256_file_hex(NSString* path, char outHex[65]) {
+  if (!path.length) return false;
+  int fd = open(path.fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return false;
+  CC_SHA256_CTX ctx;
+  CC_SHA256_Init(&ctx);
+  uint8_t buf[65536];
+  for (;;) {
+    ssize_t n = read(fd, buf, sizeof(buf));
+    if (n < 0 && errno == EINTR) continue;
+    if (n < 0) { close(fd); return false; }
+    if (n == 0) break;
+    CC_SHA256_Update(&ctx, buf, static_cast<CC_LONG>(n));
+  }
+  close(fd);
+  uint8_t dig[CC_SHA256_DIGEST_LENGTH];
+  CC_SHA256_Final(dig, &ctx);
+  static const char kHex[] = "0123456789abcdef";
+  for (size_t i = 0; i < CC_SHA256_DIGEST_LENGTH; ++i) {
+    outHex[i * 2] = kHex[dig[i] >> 4];
+    outHex[i * 2 + 1] = kHex[dig[i] & 0x0f];
+  }
+  outHex[64] = '\0';
+  return true;
+}
+
+static bool fp_query_verified_binary(const char* sha256Hex) {
+  if (!sha256Hex || strlen(sha256Hex) != 64) return false;
+  char reqPath[128];
+  snprintf(reqPath, sizeof(reqPath), "/v1/fairplay/verified?sha256=%s", sha256Hex);
+  int st = 0;
+  std::vector<uint8_t> resp;
+  if (!local_http_port(kFairplayPort, "GET", reqPath, nullptr, nullptr, 0, &st, resp) ||
+      st != 200 || resp.empty()) {
+    return false;
+  }
+  NSData* d = [NSData dataWithBytes:resp.data() length:resp.size()];
+  id obj = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
+  return [obj isKindOfClass:[NSDictionary class]] && [((NSDictionary*)obj)[@"verified"] boolValue];
+}
+
+static inline uint32_t fp_be32(const uint8_t* p) {
+  return (static_cast<uint32_t>(p[0]) << 24) | (static_cast<uint32_t>(p[1]) << 16) |
+         (static_cast<uint32_t>(p[2]) << 8) | static_cast<uint32_t>(p[3]);
+}
+
+static NSString* fp_read_cstr_bounded(const uint8_t* base, size_t len, size_t off) {
+  if (off >= len) return nil;
+  size_t maxLen = len - off;
+  const void* nul = memchr(base + off, 0, maxLen);
+  if (!nul) return nil;
+  size_t slen = static_cast<const uint8_t*>(nul) - (base + off);
+  if (slen == 0) return nil;
+  return [[NSString alloc] initWithBytes:base + off length:slen encoding:NSUTF8StringEncoding];
+}
+
+static NSData* fp_extract_leaf_cert_der(const uint8_t* cms, size_t cmsLen) {
+  NSData* fallback = nil;
+  for (size_t k = 0; k + 4 < cmsLen; ++k) {
+    if (cms[k] != 0x30 || cms[k + 1] != 0x82) continue;
+    size_t bodyLen = (static_cast<size_t>(cms[k + 2]) << 8) | cms[k + 3];
+    size_t total = 4 + bodyLen;
+    if (total < 64 || k + total > cmsLen) continue;
+    NSData* cand = [NSData dataWithBytes:cms + k length:total];
+    SecCertificateRef cert = SecCertificateCreateWithData(NULL, (__bridge CFDataRef)cand);
+    if (!cert) continue;
+    CFStringRef subj = SecCertificateCopySubjectSummary(cert);
+    NSString* s = subj ? (__bridge NSString*)subj : @"";
+    bool isAppStoreLeaf = [s isEqualToString:@"Apple iPhone OS Application Signing"];
+    bool isCA = [s containsString:@"Root CA"] || [s containsString:@"Certification Authority"];
+    if (!fallback) fallback = cand;
+    if (isAppStoreLeaf) {
+      if (subj) CFRelease(subj);
+      CFRelease(cert);
+      return cand;
+    }
+    if (!isCA && fallback == cand) {
+      // keep first non-CA cert as preferred fallback
+    } else if (!isCA && fallback) {
+      // prefer non-CA over earlier CA if any
+      fallback = cand;
+    }
+    if (subj) CFRelease(subj);
+    CFRelease(cert);
+    k += total - 1;
+  }
+  return fallback;
+}
+
+static NSDictionary* fp_extract_mis_info_from_macho(NSString* execPath, NSString* bundleIdFallback) {
+  NSData* bin = [NSData dataWithContentsOfFile:execPath options:NSDataReadingMappedIfSafe error:nil];
+  if (bin.length < sizeof(struct mach_header_64)) return nil;
+  const uint8_t* base = static_cast<const uint8_t*>(bin.bytes);
+  size_t totalLen = bin.length;
+
+  uint64_t sliceOff = 0;
+  uint64_t sliceSize = totalLen;
+  uint32_t magic = 0;
+  memcpy(&magic, base, sizeof(magic));
+  if (magic == FAT_CIGAM || magic == FAT_MAGIC) {
+    uint32_t nfat = fp_be32(base + 4);
+    if (8ULL + static_cast<uint64_t>(nfat) * sizeof(struct fat_arch) > totalLen) return nil;
+    bool picked = false;
+    for (uint32_t i = 0; i < nfat; ++i) {
+      const struct fat_arch* fa = reinterpret_cast<const struct fat_arch*>(base + 8 + i * sizeof(struct fat_arch));
+      uint32_t ct = OSSwapBigToHostInt32(fa->cputype);
+      uint32_t off = OSSwapBigToHostInt32(fa->offset);
+      uint32_t sz = OSSwapBigToHostInt32(fa->size);
+      if (static_cast<uint64_t>(off) + sz > totalLen) continue;
+      if (!picked || ct == CPU_TYPE_ARM64) {
+        sliceOff = off;
+        sliceSize = sz;
+        picked = true;
+        if (ct == CPU_TYPE_ARM64) break;
+      }
+    }
+    if (!picked) return nil;
+  } else if (magic == FAT_CIGAM_64 || magic == FAT_MAGIC_64) {
+    uint32_t nfat = fp_be32(base + 4);
+    if (8ULL + static_cast<uint64_t>(nfat) * sizeof(struct fat_arch_64) > totalLen) return nil;
+    bool picked = false;
+    for (uint32_t i = 0; i < nfat; ++i) {
+      const struct fat_arch_64* fa =
+          reinterpret_cast<const struct fat_arch_64*>(base + 8 + i * sizeof(struct fat_arch_64));
+      uint32_t ct = OSSwapBigToHostInt32(fa->cputype);
+      uint64_t off = OSSwapBigToHostInt64(fa->offset);
+      uint64_t sz = OSSwapBigToHostInt64(fa->size);
+      if (off > totalLen || sz > totalLen - off) continue;
+      if (!picked || ct == CPU_TYPE_ARM64) {
+        sliceOff = off;
+        sliceSize = sz;
+        picked = true;
+        if (ct == CPU_TYPE_ARM64) break;
+      }
+    }
+    if (!picked) return nil;
+  }
+
+  if (sliceOff > totalLen || sliceSize < sizeof(struct mach_header_64) || sliceSize > totalLen - sliceOff) {
+    return nil;
+  }
+  const uint8_t* sp = base + sliceOff;
+  const struct mach_header_64* mh = reinterpret_cast<const struct mach_header_64*>(sp);
+  if (mh->magic != MH_MAGIC_64) return nil;
+  if (sizeof(struct mach_header_64) + mh->sizeofcmds > sliceSize) return nil;
+
+  uint32_t sigOff = 0, sigSize = 0;
+  size_t lcPos = sizeof(struct mach_header_64);
+  for (uint32_t i = 0; i < mh->ncmds; ++i) {
+    if (lcPos + sizeof(struct load_command) > sizeof(struct mach_header_64) + mh->sizeofcmds) break;
+    const struct load_command* lc = reinterpret_cast<const struct load_command*>(sp + lcPos);
+    if (lc->cmdsize < sizeof(struct load_command) ||
+        lcPos + lc->cmdsize > sizeof(struct mach_header_64) + mh->sizeofcmds) {
+      break;
+    }
+    if (lc->cmd == LC_CODE_SIGNATURE && lc->cmdsize >= sizeof(struct linkedit_data_command)) {
+      const struct linkedit_data_command* ld = reinterpret_cast<const struct linkedit_data_command*>(lc);
+      sigOff = ld->dataoff;
+      sigSize = ld->datasize;
+      break;
+    }
+    lcPos += lc->cmdsize;
+  }
+  if (!sigOff || sigSize < 12 || static_cast<uint64_t>(sigOff) + sigSize > sliceSize) return nil;
+
+  const uint8_t* sb = sp + sigOff;
+  if (fp_be32(sb) != 0xfade0cc0u) return nil;  // CSMAGIC_EMBEDDED_SIGNATURE
+  uint32_t sbLen = fp_be32(sb + 4);
+  uint32_t count = fp_be32(sb + 8);
+  if (sbLen < 12 || sbLen > sigSize || count > (sbLen - 12) / 8) return nil;
+
+  NSString* signingId = nil;
+  NSString* teamId = nil;
+  uint32_t sigVersion = 0;
+  NSData* cdHash = nil;
+  uint8_t bestHashType = 0;
+  NSDictionary* entitlements = nil;
+  NSData* leafCert = nil;
+
+  for (uint32_t i = 0; i < count; ++i) {
+    uint32_t btype = fp_be32(sb + 12 + i * 8);
+    uint32_t boff = fp_be32(sb + 16 + i * 8);
+    if (boff + 8 > sbLen) continue;
+    uint32_t bmagic = fp_be32(sb + boff);
+    uint32_t blen = fp_be32(sb + boff + 4);
+    if (blen < 8 || boff + blen > sbLen) continue;
+    const uint8_t* blob = sb + boff;
+
+    if (bmagic == 0xfade0c02u && blen >= 44) {  // CSMAGIC_CODEDIRECTORY
+      uint32_t ver = fp_be32(blob + 8);
+      uint32_t identOff = fp_be32(blob + 20);
+      uint8_t hashType = blob[37];
+      // Prefer SHA-256 CodeDirectory over SHA-1 if both exist.
+      bool prefer = (!cdHash) || (hashType >= 2 && bestHashType < 2);
+      if (prefer) {
+        bestHashType = hashType;
+        sigVersion = ver;
+        NSString* ident = fp_read_cstr_bounded(blob, blen, identOff);
+        if (ident.length) signingId = ident;
+        if (ver >= 0x20200 && blen >= 52) {
+          uint32_t teamOff = fp_be32(blob + 48);
+          if (teamOff > 0) {
+            NSString* t = fp_read_cstr_bounded(blob, blen, teamOff);
+            if (t.length) teamId = t;
+          }
+        }
+        if (hashType == 1) {
+          uint8_t d1[CC_SHA1_DIGEST_LENGTH];
+          CC_SHA1(blob, static_cast<CC_LONG>(blen), d1);
+          cdHash = [NSData dataWithBytes:d1 length:sizeof(d1)];
+        } else {
+          uint8_t d2[CC_SHA256_DIGEST_LENGTH];
+          CC_SHA256(blob, static_cast<CC_LONG>(blen), d2);
+          cdHash = [NSData dataWithBytes:d2 length:20];
+        }
+      }
+    } else if (bmagic == 0xfade7171u && blen > 8) {  // CSMAGIC_EMBEDDED_ENTITLEMENTS
+      NSData* xml = [NSData dataWithBytes:blob + 8 length:blen - 8];
+      id pl = [NSPropertyListSerialization propertyListWithData:xml options:0 format:NULL error:nil];
+      if ([pl isKindOfClass:[NSDictionary class]]) entitlements = (NSDictionary*)pl;
+    } else if ((btype == 0x10000u || bmagic == 0xfade0b01u) && blen > 8 && !leafCert) {
+      leafCert = fp_extract_leaf_cert_der(blob + 8, blen - 8);
+    }
+  }
+
+  if (!signingId.length) signingId = bundleIdFallback;
+  if (!teamId.length && entitlements) {
+    id ti = entitlements[@"com.apple.developer.team-identifier"];
+    if ([ti isKindOfClass:[NSString class]] && [(NSString*)ti length] > 0) {
+      teamId = (NSString*)ti;
+    } else if ([entitlements[@"application-identifier"] isKindOfClass:[NSString class]]) {
+      NSString* ai = entitlements[@"application-identifier"];
+      NSRange dot = [ai rangeOfString:@"."];
+      if (dot.location != NSNotFound && dot.location > 0) teamId = [ai substringToIndex:dot.location];
+    }
+  }
+  if (!signingId.length || !leafCert.length || !cdHash.length) return nil;
+
+  NSMutableDictionary* info = [NSMutableDictionary dictionary];
+  info[@"SignerType"] = @(4);  // MISSignerTypeAppStore -> MICodeSignerTypeAppStore
+  info[@"ValidatedByProfile"] = @NO;
+  info[@"ValidatedByUniversalProfile"] = @NO;
+  info[@"ValidatedByLocalProfile"] = @NO;
+  info[@"IsNativeForPlatform"] = @YES;
+  info[@"SigningID"] = signingId;
+  info[@"SignerCertificate"] = leafCert;
+  info[@"CdHash"] = cdHash;
+  if (sigVersion > 0) info[@"SignatureVersion"] = @(sigVersion);
+  if (teamId.length > 0) info[@"TeamID"] = teamId;
+  if (entitlements.count > 0) info[@"Entitlements"] = entitlements;
+  return info;
+}
+
+static id (*orig_mi_validate_sig)(id, SEL, NSURL*, NSDictionary*, NSError* __autoreleasing*) = nullptr;
+static id hook_mi_validate_sig(id self, SEL _cmd, NSURL* url, NSDictionary* options,
+                               NSError* __autoreleasing* errorOut) {
+  NSError* origErr = nil;
+  id res = orig_mi_validate_sig ? orig_mi_validate_sig(self, _cmd, url, options, &origErr) : nil;
+  if (res != nil) {
+    if (errorOut) *errorOut = origErr;
+    return res;
+  }
+  if (g_is_installd && url != nil) {
+    @autoreleasepool {
+      NSString* bundleId = nil;
+      NSString* execPath = fp_resolve_macho_path_for_url(url, &bundleId);
+      char shaHex[65] = "";
+      if (execPath.length && fp_sha256_file_hex(execPath, shaHex) && fp_query_verified_binary(shaHex)) {
+        NSDictionary* synth = fp_extract_mis_info_from_macho(execPath, bundleId);
+        if (synth) {
+          logf("installd FairPlay verified fallback name=%s id=%s team=%s ent=%lu cert=%lu",
+               url.lastPathComponent.UTF8String ?: "?",
+               [synth[@"SigningID"] UTF8String] ?: "?",
+               [synth[@"TeamID"] isKindOfClass:[NSString class]] ? [synth[@"TeamID"] UTF8String] : "none",
+               static_cast<unsigned long>([synth[@"Entitlements"] isKindOfClass:[NSDictionary class]]
+                                              ? [(NSDictionary*)synth[@"Entitlements"] count] : 0),
+               static_cast<unsigned long>([synth[@"SignerCertificate"] length]));
+          if (errorOut) *errorOut = nil;
+          return synth;
+        }
+        logf("installd FairPlay verified binary failed LC_CODE_SIGNATURE parse name=%s",
+             url.lastPathComponent.UTF8String ?: "?");
+      }
+    }
+  }
+  if (errorOut) *errorOut = origErr;
+  return nil;
 }
 
 static NSString* cookie_names_only(NSString* hdr) {
@@ -5378,10 +5968,15 @@ void install_all_hooks() {
     added += hook_method("AMSKeybag", "importKeybagData:outError:", false, (IMP)hook_kb_import, nullptr);
   }
 
+  if (g_is_installd) {
+    added += hook_method("MICodeSigningVerifier", "_validateSignatureAndCopyInfoForURL:withOptions:error:",
+                         true, (IMP)hook_mi_validate_sig, (IMP*)&orig_mi_validate_sig);
+  }
+
   pthread_mutex_unlock(&g_hook_mu);
   if (added > 0) {
-    logf("installed %d ObjC hooks (auth=%d store=%d cdpd=%d akd=%d)",
-         added, g_is_auth_proc, g_is_store_proc, g_is_cdpd, g_is_akd);
+    logf("installed %d ObjC hooks (auth=%d store=%d cdpd=%d akd=%d installd=%d)",
+         added, g_is_auth_proc, g_is_store_proc, g_is_cdpd, g_is_akd, g_is_installd);
   }
 }
 
@@ -5455,6 +6050,7 @@ static void auth_compat_init(void) {
   g_is_store_proc = name_in(g_proc, kStoreProcs, sizeof(kStoreProcs) / sizeof(kStoreProcs[0]));
   g_is_appstore = (strcmp(g_proc, "AppStore") == 0);
   g_is_appstored = (strcmp(g_proc, "appstored") == 0);
+  g_is_installd = (strcmp(g_proc, "installd") == 0);
   g_is_preferences = (strcmp(g_proc, "Preferences") == 0);
   g_is_akd = (strcmp(g_proc, "akd") == 0);
   g_is_accountsd = (strcmp(g_proc, "accountsd") == 0);
@@ -5468,7 +6064,7 @@ static void auth_compat_init(void) {
   g_wants_icloud_align = g_wants_aa_hooks;
   g_wants_aa_token_align = g_is_preferences || g_is_appleaccountd || g_is_accountsd;
 
-  if (!g_is_auth_proc && !g_is_store_proc) return;
+  if (!g_is_auth_proc && !g_is_store_proc && !g_is_installd) return;
 
   if (g_is_store_proc) load_storefront();
 

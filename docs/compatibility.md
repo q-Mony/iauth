@@ -49,6 +49,47 @@ This document explains the technical mechanisms `dev.idroid.ext.appleauth` uses 
   - Auto-resolves the `"Require password for additional purchases on this device?"` policy dialog (`Require After 15 Minutes`) in `PerformPurchaseTask` so `buyProduct` proceeds smoothly after password entry.
   - Retains a multi-stage fallback in `AppInstallDownloadTask` (Configurator daemon acquire / `ClonedBuy` / `FinanceBuy` / `volumeStoreDownloadProduct` / `DownloadDispatch`) in case a response ever includes `dp_info`.
 
+## 5. Offline FairPlay Decryption (opt-in, user-imported authorization)
+
+`dp=0` only means Apple's transport did not wrap the IPA in `dpInfo` chunks; the Mach-O images inside still carry
+`LC_ENCRYPTION_INFO_64` (`cryptid=1`) and iDroid's `ikernel` refuses to exec those without a FairPlay decrypter.
+`idroid-fairplayd` (`127.0.0.1:6968`) closes that gap **offline**:
+
+- It accepts either a portable `.fpauth` exported from an Apple Silicon Mac signed in to the same Apple ID (the
+  Mac's built-in-network hardware binding plus its `SC Info.sidb`, in the `IPATFPA1` format), or a 16-byte
+  iPhone credential produced by ipadecrypt on a jailbroken iPhone. Both are account-level secrets supplied by the
+  user; neither can be derived from the Apple ID, the iDroid synthetic Mac identity, or the installed package.
+- For each SINF/SUPF pair in the IPA it derives the app's work key and decrypts every encrypted Mach-O page
+  (including extensions and frameworks) with the iOSStore `fairplay` implementation (MIT; ports of
+  ipatool-rs/UnfairPlay/ipadecrypt). Plaintext publication requires the pre-encryption CodeDirectory page hashes
+  to match where the image has that table; the daemon rebuilds the IPA out of place and sets `cryptid` to 0. It
+  does not re-sign the app and leaves the original IPA untouched. Because flipping `cryptid` from 1 to 0 makes
+  the decrypted pages diverge from the pre-decrypt main `CodeDirectory` hashes (`libmis` `0xe8008019`),
+  `idroid-fairplayd` records the SHA-256 of every freshly decrypted Mach-O executable (15-minute TTL, cleared on
+  `erase`) and `AuthCompat.dylib` in `installd` hooks `MICodeSigningVerifier` to accept only those exact hashes,
+  reconstructing the `MIS` info dictionary from each binary's untouched `LC_CODE_SIGNATURE` (preserving the
+  app's real Apple entitlements, `SigningID`, `TeamID`, `CdHash`, and leaf certificate).
+- When `AuthCompat.dylib` starts an `AppInstallDownloadTask` and `idroid-fairplayd` reports `available`, the hook
+  posts the source URL together with the store-delivered `sinf` data; the daemon downloads the CDN IPA, injects
+  `SC_Info/*.sinf` when absent, decrypts offline, and `AuthCompat.dylib` points `package_url` at the daemon's
+  loopback asset (releasing it once `AppInstallInstallTask` starts).
+  `appstored` still performs its normal local download and `installd` install. Both the normal `dp=0` source URL
+  and the Configurator `dp>0` asset path are handled. The old path is left byte-for-byte unchanged when no
+  authorization is imported, when it does not match this IPA, or when decryption fails.
+- The decrypted IPA is private (`0600` in a `0700` work directory), removed after 30 minutes idle, and cleared
+  by `POST /v1/fairplay/erase` (or the CLI `erase`). Keys are never written to logs. `idroid-fairplayd` only
+  handles the user's own licensed apps; it performs no payment/entitlement bypass.
+- The home-screen **iAuth** app (`/var/jb/Applications/AppleAuthImporter.app`) is the normal way to
+  import: it uses an in-process local file browser (scanning and browsing **On My iPhone**, `iAuth`
+  `Documents`, `iDroidShare`, Downloads, and `/var/jb/tmp`, plus manual path entry and "Open in iAuth" from
+  Files) rather than `UIDocumentPickerViewController` (whose remote `DocumentManager.Service` stalls on a
+  blank full-screen canvas while `fileproviderd`/`bird` retries unsupported FPFS ACLs after iCloud sign-in),
+  POSTs the bytes to `idroid-fairplayd`, shows the current state, and erases it. It runs as a regular UIKit
+  app without root; the daemon still owns the private files.
+
+See [daemons-and-runtime.md](daemons-and-runtime.md#idroid-fairplayd-http-api-1270016968) for the API, import
+commands, state files and cleanup, and [the offline decrypt flow](../README.md#how-to-use) for the user steps.
+
 ## Verified Status & Known Boundaries
 
 Verified end-to-end on Xiaomi 17 (`iOS 27.2.1` / `24B156`, `iDroid main` `edd386c3`, `v0.4.3`):
@@ -60,5 +101,5 @@ Verified end-to-end on Xiaomi 17 (`iOS 27.2.1` / `24B156`, `iDroid main` `edd386
 | iCloud sign-in & sign-out in Settings | **Working (standalone)** | Full fresh standalone sign-in (`POST /setup/signin/v2/login` → `HTTP 200`, `28,477 bytes`, `status=0` + `/setup/get_account_settings` `HTTP 200` + App Store `/auth/v1/native/fast` `HTTP 200`) and clean Settings → Apple Account → Sign Out verified live on Xiaomi 17 with zero Mac / zero `adb reverse`. |
 | App Store storefront browsing & search | **Working (standalone)** | `apiToken`, `AMSMediaToken`, `subsEntitlements` (`HTTP 200 st=0`), `amp-account` (`HTTP 200`), icons, and ratings load cleanly. |
 | App purchase & download / install | **Working (standalone, Mac-compatible iOS apps)** | Verified with `com.tencent.QQMusic` (`414603431`): `MZBuy` returns `HTTP 200 st=0 items=1 dp=0 sinfs=1` (428 MB universal `.ipa`), downloads in ~5s, and installs `517M QQMusic.app` + `SC_Info/QQMusic.sinf` cleanly via stock `installd`. |
-| Launching App Store apps with FairPlay DRM (`cryptid=1`) | **Not supported (by design)** | App Store binaries ship with `LC_ENCRYPTION_INFO_64` (`cryptid=1`). `ikernel` has no FairPlay decryption pager, and DRM decryption / FairPlay bypasses are strictly out of scope. Unencrypted IPAs (`cryptid=0`) launch normally. |
+| Launching App Store apps with FairPlay DRM (`cryptid=1`) | **Working (opt-in, requires a user-imported FairPlay authorization)** | `idroid-fairplayd` injects store `sinf`(s) into the CDN IPA when absent, decrypts offline from a `.fpauth` or 16-byte iPhone credential, serves the result to `appstored`, and registers decrypted Mach-O SHA-256 digests so `AuthCompat.dylib` in `installd` validates only those freshly decrypted binaries while preserving Apple entitlements. Verified end-to-end on live iDroid (`pudding`) with real App Store `com.tiimo.app` (`1480220328`, Configurator fallback → `184 MB` IPA → `9` encrypted images / `20,132` pages decrypted in `3.5s`, `plaintext_verified=1`, installed with `tiimo.app` + 3 frameworks + `widgetExtension.appex` and launched cleanly), plus iOSStore `tests/fairplay` (65 tests) and **iAuth** import/erase UI. Without an authorization the old refusal path remains. |
 | Downloading iOS-only apps opted out of Apple Silicon Mac | **Working (standalone, Configurator fallback)** | Verified end-to-end on `v0.4.4` with `com.tencent.xin` (WeChat, `414478124`): when `MZBuy` under `MacAppStore (dt:1)` returns *"App Not Compatible"* or `fail=2072` on a free/redownload purchase with an active Configurator session, `AuthCompat.dylib` automatically routes through `idroid-anisetted`'s Apple Configurator channel (`Configurator/2.21` + `DownloadDispatch/ent/download` + `MZFinance/buyProduct`) to fetch a plaintext universal `.ipa` (`903 MB`, `dp=0`) + `sinfs` (`1048 B`) for stock `appstored` + `installd` installation. |
