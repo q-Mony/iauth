@@ -140,6 +140,21 @@ For AI coding agents working in this repository, see [AGENTS.md](AGENTS.md).
 
 ---
 
+## Credits
+
+iAuth is built for [iDroid](https://github.com/tiann/iDroid) and links these open-source projects:
+
+- [iOSStore](https://github.com/WindySha/iOSStore) by WindySha (MIT): on-device iCloud qualification (NAC) and the offline FairPlay decryption engine
+- [apple-auth](https://github.com/apple-auth/apple-auth) (MIT): Anisette provisioning and Apple Account / App Store request signing
+- [Unicorn](https://github.com/unicorn-engine/unicorn) (GPL-2.0-or-later): ARM64 CPU emulation for on-device NAC
+- [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) (Apache-2.0): cryptography
+
+iOSStore's FairPlay support in turn builds on work from [ipatool-rs](https://github.com/everettjf/ipatool-rs), [ipatool](https://github.com/majd/ipatool), [UnfairPlay](https://github.com/DrWhax/unfairplay), [ipadecrypt](https://github.com/londek/ipadecrypt), and [fairplay-decrypt](https://github.com/EthanArbuckle/fairplay-decrypt). ipatool-rs and ipadecrypt can also export the authorization files that iAuth imports.
+
+Thanks to all of their authors and contributors.
+
+---
+
 ## License
 
 Licensed under [GPL-3.0-or-later](LICENSE). See [docs/architecture.md](docs/architecture.md#repository--license-hygiene) for third-party dependency licenses and repository hygiene details.
