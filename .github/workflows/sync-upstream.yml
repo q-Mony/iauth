@@ -1,0 +1,80 @@
+name: Sync Upstream
+
+on:
+  schedule:
+    # Daily at 03:17 UTC
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout fork main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ github.token }}
+
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Merge upstream main into fork main
+        id: merge
+        run: |
+          git remote add upstream https://github.com/tiann/iauth.git 2>/dev/null || git remote set-url upstream https://github.com/tiann/iauth.git
+          git fetch --no-tags upstream main
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo "Fork main already contains upstream/main."
+            echo "state=uptodate" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Upstream commits to merge:"
+          git log --oneline HEAD..upstream/main
+          if git merge --no-edit -m "chore: sync upstream tiann/iauth" upstream/main; then
+            echo "state=merged" >> "$GITHUB_OUTPUT"
+          else
+            echo "state=conflict" >> "$GITHUB_OUTPUT"
+            git diff --name-only --diff-filter=U > conflicts.txt || true
+            git merge --abort || true
+          fi
+
+      - name: Push merged main
+        if: steps.merge.outputs.state == 'merged'
+        run: git push origin HEAD:main
+
+      - name: Report merge conflict as an issue
+        if: steps.merge.outputs.state == 'conflict'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "Automatic sync of tiann/iauth@main into this fork's main stopped on merge conflicts."
+            echo ""
+            echo "Conflicting files:"
+            echo ""
+            sed 's/^/- /' conflicts.txt || true
+            echo ""
+            echo "Resolve locally:"
+            echo ""
+            echo '```sh'
+            echo "git checkout main && git pull"
+            echo "git fetch upstream main"
+            echo "git merge upstream/main   # fix conflicts"
+            echo "git push origin main"
+            echo '```'
+            echo ""
+            echo "See AGENTS.md invariant 8 for the fork files that must survive upstream merges."
+          } > issue.md
+          gh issue create --title "Upstream sync conflict: tiann/iauth ${GITHUB_SHA::7}" --body-file issue.md || true
