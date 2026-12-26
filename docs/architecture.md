@@ -23,12 +23,14 @@ flowchart LR
     TI -->|"dlopen by AuthCompat.plist"| AC
 
     AUTH["Auth Processes<br/>akd, accountsd, appleaccountd,<br/>cdpd, mobileactivationd, Preferences"]
-    STORE["Store Processes<br/>AppStore, appstored, amsaccountsd,<br/>itunesstored, storekitd, ..."]
+    STORE["Store & Install Processes<br/>AppStore, appstored, installd,<br/>amsaccountsd, itunesstored, storekitd, ..."]
+    IAUTH["AppleAuthImporter.app (iAuth)<br/>in-process local file browser"]
     AUTH --- AC
     STORE --- AC
     AC <-->|"POSIX HTTP<br/>127.0.0.1:6969"| ANISETTED
     AC <-->|"POSIX HTTP<br/>127.0.0.1:19836"| NACD
     AC <-->|"POSIX HTTP<br/>127.0.0.1:6968"| FPD
+    IAUTH <-->|"HTTP (NSURLSession)<br/>127.0.0.1:6968"| FPD
   end
 ```
 
@@ -43,10 +45,10 @@ flowchart LR
 | `/var/jb/usr/libexec/idroid-fairplayd` | `src/idroid_fairplayd.mm` | `arm64` (non-PAC) | Offline FairPlay IPA decrypt daemon (`127.0.0.1:6968`). Downloads the source IPA, derives page keys from a user-imported `.fpauth` or 16-byte iPhone credential, decrypts encrypted Mach-O pages with the iOSStore `fairplay` subset, verifies pre-encryption CodeDirectory hashes, and serves the result only to `appstored` on loopback. It handles no encryption keys unless the user has imported an authorization. |
 | `/var/jb/Library/LaunchDaemons/dev.idroid.ext.fairplayd.plist` | `pkg/var/jb/Library/LaunchDaemons/...` | — | Rootless LaunchDaemon (`RunAtLoad`, `KeepAlive`) launching `idroid-fairplayd --port 6968 --state-dir /var/jb/var/db/idroid-auth`. |
 | `/var/jb/usr/lib/TweakInject.dylib` | `src/tweak_inject.mm` | `arm64e` | Minimal rootless loader (filters `/var/jb/usr/lib/TweakInject/*.plist`) + process-scoped `DYLD_INTERPOSE` for Keychain `akpu/SecAccessControl -> cku` remap and FairPlay IPC short-circuit. |
-| `/var/jb/usr/lib/TweakInject/AuthCompat.dylib` | `src/auth_compat.mm` | `arm64e` | Process-scoped ObjC hooks for AuthKit, AppleAccount, Keychain/CDP, MobileActivation, Storefront, AMS, Mescal, KBSYNC, purchase, and download compatibility. |
+| `/var/jb/usr/lib/TweakInject/AuthCompat.dylib` | `src/auth_compat.mm` | `arm64e` | Process-scoped ObjC hooks for AuthKit, AppleAccount, Keychain/CDP, MobileActivation, Storefront, AMS, Mescal, KBSYNC, purchase, download, and `installd` SHA-256 verification for freshly decrypted Mach-O binaries. |
 | `/var/jb/usr/lib/TweakInject/AuthCompat.plist` | `pkg/var/jb/usr/lib/TweakInject/...` | — | Bundle/executable allowlist controlling which processes load `AuthCompat.dylib`. |
-| `/var/jb/usr/libexec/idroid-auth-selftest` | `src/selftest.m` | `arm64e` | On-device smoke test checking `127.0.0.1:6969` endpoints and `AKAnisetteProvisioningController`. |
-| `/var/jb/Applications/AppleAuthImporter.app` | `src/idroid_importer.m` | `arm64e` | Standalone UIKit **iAuth** app. Picks a `.fpauth` or 16-byte credential from Files, calls `idroid-fairplayd` over loopback, shows status and clears it. Sandboxed, no root, no entitlements. |
+| `/var/jb/usr/libexec/idroid-auth-selftest` | `src/selftest.m` | `arm64e` | On-device smoke test checking `127.0.0.1:6969`, `127.0.0.1:6968`, and `AKAnisetteProvisioningController`. |
+| `/var/jb/Applications/AppleAuthImporter.app` | `src/idroid_importer.m` | `arm64e` | Standalone UIKit **iAuth** app. Uses an in-process local file browser (auto-detecting `.fpauth` / 16-byte credentials across On My iPhone, iAuth Documents, iDroidShare, Downloads, and `/var/jb/tmp`, plus manual path input and "Open in iAuth" from Files), calls `idroid-fairplayd` over loopback, shows status, and clears it. No root or entitlements required. |
 
 ## Directory Layout
 

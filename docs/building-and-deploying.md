@@ -61,7 +61,7 @@ ANDROID_SERIAL=<device-serial> ./deploy.sh
 ANDROID_SERIAL=<device-serial> ./deploy.sh --no-launch
 ```
 
-`./deploy.sh` pushes the `.deb` to `/data/local/tmp/appleauth.deb`, stops running `dev.idroid.panel` and guest daemons, installs the package offline via `libikernel.so --sileo /var/jb/usr/bin/dpkg -i`, verifies `dpkg -s dev.idroid.ext.appleauth`, cleans up temporary files, and relaunches `dev.idroid.panel`.
+`./deploy.sh` pushes the `.deb` to `/data/local/tmp/appleauth.deb`, stops running `dev.idroid.panel` and guest daemons, installs the package offline via `libikernel.so --sileo /var/jb/usr/bin/dpkg --no-triggers -i` (skipping offline `uicache` triggers so the `.wake` FIFO does not block while iDroid is stopped; iDroid re-syncs `/var/jb/Applications/*.app` automatically on boot), verifies `dpkg -s dev.idroid.ext.appleauth`, cleans up temporary files, and relaunches `dev.idroid.panel`.
 
 Alternatively, copy the `.deb` into the device and install it through Sileo or `dpkg -i` inside booted iOS, then reboot iDroid.
 
@@ -71,7 +71,7 @@ Building `.deb` packages, publishing GitHub Releases, and updating the Sileo APT
 
 - **`.github/workflows/release.yml`** (`macos-latest`):
   1. Triggered automatically on pushing a `v*` tag (e.g. `git tag v0.4.4 && git push origin v0.4.4`) or manually via **Actions → Build & Release → Run workflow** (with an optional build-only dry-run mode).
-  2. Verifies the tag matches `Version:` in `DEBIAN/control`, caches compiled `deps/` + `build/deps/`, runs `./build.sh`, checks `arm64` (`idroid-nacd`) vs `arm64e` architectures, and creates/updates the GitHub Release with the `.deb` asset.
+  2. Verifies the tag matches `Version:` in `DEBIAN/control`, caches compiled `deps/` + `build/deps/`, runs `./build.sh`, checks `arm64` (`idroid-nacd`, `idroid-fairplayd`) vs `arm64e` (`idroid-anisetted`, `TweakInject.dylib`, `AuthCompat.dylib`, `idroid-auth-selftest`, `AppleAuthImporter.app`) architectures, and creates/updates the GitHub Release with the `.deb` asset.
   3. Automatically invokes `.github/workflows/sileo-repo.yml` to republish the Sileo repository to GitHub Pages.
 - **`.github/workflows/sileo-repo.yml`** (`ubuntu-latest`):
   - Downloads all `.deb` release assets, runs `scripts/build_sileo_repo.py` to generate `Packages`, `Packages.{gz,bz2,xz}`, `Release`, `index.html`, and Sileo Native Depictions (`repo/depiction/*.json`), and deploys to `https://iauth.cc/`.

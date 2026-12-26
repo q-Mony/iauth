@@ -9,9 +9,9 @@
 - **Apple Account & iCloud Sign-In (with 2FA)**: Sign in to your Apple Account in **Settings** directly on the device, including two-factor authentication and standalone on-device iCloud qualification.
 - **Clean Sign-Out**: Sign out from **Settings → Apple Account** cleanly without hanging on unavailable hardware services.
 - **App Store Browsing & Search**: Browse the App Store, search apps, view app icons, ratings, and account entitlements.
-- **App Purchase, Download & Installation**: Acquire and install free or purchased **Apple Silicon Mac-compatible** universal `.ipa` apps directly from the App Store.
+- **App Purchase, Download & Installation**: Acquire and install free or purchased universal `.ipa` apps directly from the App Store, including an automatic Apple Configurator fallback for iOS-only apps opted out of Apple Silicon Mac.
 - **Encrypted App Store Apps (opt-in)**: After importing your own FairPlay authorization (`.fpauth` from an Apple Silicon Mac, or a 16-byte iPhone credential), `idroid-fairplayd` decrypts App Store IPAs offline and hands the decrypted IPA to the normal install path. Without an authorization, encrypted apps still install but cannot launch.
-- **iAuth app**: a small home-screen app for importing the `.fpauth` or 16-byte credential from Files, showing the current authorization and clearing it. No command line or root needed.
+- **iAuth app**: A home-screen app with a built-in local file browser (auto-detects `.fpauth` and 16-byte credentials under **On My iPhone**, **iAuth Documents**, **iDroidShare**, **Downloads**, and `/var/jb/tmp`, plus manual path input and "Open in iAuth" from Files), status view, and erase button. No command line or root needed.
 - **Standalone & Privacy-Minded**:
   - Works completely on device after initial setup—no Mac relay needed.
   - Bundles **zero** Apple binaries (required macOS `AppleAccount` components are fetched on demand directly from Apple's official CDN and SHA-256 verified on device).
@@ -20,7 +20,7 @@
 ### Known Limitations
 
 - **Launching encrypted App Store apps (`cryptid=1`)**: Requires an authorization for the **same Apple Account** that downloaded the app. Import a `.fpauth` exported from an Apple Silicon Mac or a 16-byte credential from a jailbroken iPhone (see [Enable encrypted App Store apps](#3-enable-encrypted-app-store-apps-optional)); iDroid cannot generate these by itself. Without one, encrypted apps install but cannot be launched. Unencrypted IPAs (`cryptid=0`) launch normally.
-- **iOS-Only Apps Opted Out of Apple Silicon Mac**: Some iOS apps whose publishers disabled Apple Silicon Mac availability (for example, WeChat, QQMail, or Xiaohongshu) will report *"App Not Compatible"* when downloaded from the App Store.
+- **iOS-Only Apps Opted Out of Apple Silicon Mac**: When Apple's Mac App Store endpoint rejects an iOS-only app (such as WeChat or Tiimo) with *"App Not Compatible"*, `AuthCompat.dylib` automatically falls back to `idroid-anisetted`'s Apple Configurator channel (`Configurator/2.21`). The Configurator session is bootstrapped automatically when signing in to the App Store (or via `POST http://127.0.0.1:6969/v1/configurator/auth` if Apple requires a 6-digit 2FA code).
 
 ---
 
@@ -88,11 +88,15 @@ The built package is output to `out/dev.idroid.ext.appleauth_<version>_iphoneos-
 App Store IPAs are FairPlay-encrypted (`cryptid=1`) even when Apple delivers them with `dp=0`. To run them, import an authorization **for the Apple Account that owns the apps**:
 
 1. Get one of these on a real Apple device signed in to the same Apple Account:
-   - **Apple Silicon Mac**: install at least one iPhone/iPad app from the Mac App Store, then export an `authorization.fpauth` with iOSStore's `ipadownload-fpauth` tool or `ipatool-rs fairplay-export-auth`. This is the portable `.fpauth` format (the Mac's hardware binding + `SC Info.sidb`).
-   - **Jailbroken iPhone**: use ipadecrypt's credential maker (or copy an existing `~/.ipadecrypt/credentials/*.bin`); the file is exactly 16 bytes.
-2. Get the file into **Files** on iDroid (for example through iDroid's Files bridge: Android **Files → On My iPhone**, or the optional shared Android folder). Open the **iAuth** app on the Home Screen and tap **选择授权文件…**. Pick the `.fpauth` or 16-byte credential, then confirm the app shows **授权已导入**. Its Documents folder is also visible in Files under **On My iPhone → iAuth**, so you can copy the file there and browse to it from the picker. **清除授权** removes the imported authorization.
-   The command line remains available as a fallback (for example over a guest shell): `idroid-fairplayd import /path/to/authorization.fpauth`, then `idroid-fairplayd status` must say `available=yes`. Add `--replace` to overwrite an existing `.fpauth`. A 16-byte credential is detected by size.
-3. Download/install the app again from the App Store. The install hook asks `idroid-fairplayd` to download and decrypt the source IPA, then points `appstored` at the decrypted local file; the normal install proceeds. An app installed before the authorization was imported must be reinstalled.
+   - **Apple Silicon Mac**: Install at least one iPhone/iPad app from the Mac App Store, then export `authorization.fpauth` with [`WindySha/iOSStore`](https://github.com/WindySha/iOSStore)'s `ipadownload-fpauth` tool or `ipatool-rs fairplay-export-auth`. This is the portable `IPATFPA1` `.fpauth` format (the Mac's hardware binding + `SC Info.sidb`).
+   - **Jailbroken iPhone**: Use `ipadecrypt` to export a 16-byte credential (or copy an existing `~/.ipadecrypt/credentials/*.bin`); the file is exactly 16 bytes.
+2. Transfer the file into iDroid—for example into **Files → On My iPhone** (via iDroid's Android↔iOS file bridge or Safari Downloads), **Files → On My iPhone → iAuth** (`iAuth`'s `Documents` folder), `/var/mobile/Media/iDroidShare`, or `/var/jb/tmp`.
+3. Open the **iAuth** app on the Home Screen and tap **选择授权文件…**:
+   - The built-in local file browser automatically scans and lists `.fpauth` (`IPATFPA1`) and 16-byte credential files under **已发现的授权文件** for one-tap import.
+   - You can also browse local directories (**我的 iPhone** / **iAuth 文稿** / **iDroid 共享目录** / **下载** / `/var/jb/tmp`), use **手动输入文件路径…**, or tap a `.fpauth` file directly in **Files** and open it in **iAuth**.
+   - Confirm the status card shows **授权已导入**. Use **清除授权** to remove the imported authorization at any time.
+   - CLI fallback (inside a guest shell): `idroid-fairplayd import /path/to/authorization.fpauth --replace`, then confirm `idroid-fairplayd status` reports `available=yes`.
+4. Download or reinstall the app from the **App Store**. `AuthCompat.dylib` asks `idroid-fairplayd` to download the CDN IPA, inject store `SC_Info/*.sinf` when absent, and decrypt encrypted Mach-O pages offline, then points `appstored` at the decrypted local IPA while `AuthCompat.dylib` in `installd` verifies only those freshly decrypted executable SHA-256 digests (preserving original Apple entitlements). Any encrypted app installed before importing an authorization must be reinstalled.
 
 Both files are account-level secrets. Do not share them. Use **清除授权** in the app (or `idroid-fairplayd erase`) when finished. The package contains neither. Decryption happens entirely offline: no Mac or iPhone is needed after the one-time export. See [docs/compatibility.md](docs/compatibility.md#5-offline-fairplay-decryption-opt-in-user-imported-authorization) for the mechanism and limits.
 

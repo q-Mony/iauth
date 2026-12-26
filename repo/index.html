@@ -159,13 +159,15 @@
       <h2>Key Features &amp; Notes</h2>
       <ul>
         <li><strong>Apple Account &amp; iCloud</strong>: Standalone on-device sign-in with 2FA and clean sign-out.</li>
-        <li><strong>App Store</strong>: Browse, search, and download Apple Silicon Mac-compatible universal <code>.ipa</code> apps.</li>
-        <li><strong>Known limitations</strong>: FairPlay DRM-encrypted App Store apps (<code>cryptid=1</code>) cannot be launched on iDroid; iOS-only apps opted out of Apple Silicon Mac are not downloadable via App Store.</li>
+        <li><strong>App Store</strong>: Browse, search, and download universal <code>.ipa</code> apps, with automatic Apple Configurator fallback for iOS-only apps opted out of Apple Silicon Mac.</li>
+        <li><strong>Encrypted App Store Apps &amp; iAuth (v0.6.0+)</strong>: Opt-in offline FairPlay decryption via <code>idroid-fairplayd</code> and the home-screen <strong>iAuth</strong> app. Import your own <code>.fpauth</code> (Apple Silicon Mac) or 16-byte credential (jailbroken iPhone) using iAuth's built-in local file browser, then reinstall the app from the App Store.</li>
+        <li><strong>Known limitations</strong>: Launching encrypted App Store apps (<code>cryptid=1</code>) requires importing your own FairPlay authorization for the same Apple Account; without one, encrypted apps still install but cannot launch.</li>
       </ul>
     </section>
 
     <footer>
       <a href="https://github.com/tiann/iauth/blob/main/README.md">User Guide</a> ·
+      <a href="https://github.com/tiann/iauth/blob/main/README.md#3-enable-encrypted-app-store-apps-optional">FairPlay Import Guide</a> ·
       <a href="https://github.com/tiann/iauth/releases">Releases</a> ·
       <a href="https://github.com/tiann/iauth/blob/main/LICENSE">GPL-3.0-or-later</a>
     </footer>
